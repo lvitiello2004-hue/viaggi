@@ -117,6 +117,7 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true },
 });
 map.touchZoomRotate.disableRotation();
+window.viaggiMap = map; // utile per il debug dalla console
 map.keyboard.disableRotation();
 map.on('error', e => { if (/style|fetch/i.test(String(e?.error?.message))) toast('Mappa non raggiungibile: controlla la connessione'); });
 
@@ -149,7 +150,7 @@ map.on('load', () => {
 
   map.addSource('stops', { type: 'geojson', data: EMPTY });
   map.addSource('stopPts', { type: 'geojson', data: EMPTY });
-  map.addLayer({ id: 'stops-fill', type: 'fill', source: 'stops', paint: { 'fill-color': '#3ddc84', 'fill-opacity': .33 } }, firstSym);
+  map.addLayer({ id: 'stops-fill', type: 'fill', source: 'stops', paint: { 'fill-color': '#3ddc84', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, .33, 14, .1] } }, firstSym);
   map.addLayer({ id: 'stops-line', type: 'line', source: 'stops', paint: { 'line-color': '#3ddc84', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1, 12, 2.5] } }, firstSym);
   map.addLayer({ id: 'stops-dot', type: 'circle', source: 'stopPts', paint: { 'circle-color': '#3ddc84', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 4, 8, 6], 'circle-stroke-color': '#06210f', 'circle-stroke-width': 1.5, 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 9, 1, 12, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 9, 1, 12, 0] } });
   map.addLayer({ id: 'stops-label', type: 'symbol', source: 'stopPts', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 2, 12, 10, 15], 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-allow-overlap': false }, paint: { 'text-color': '#7dffb5', 'text-halo-color': '#06140c', 'text-halo-width': 1.8 } });
@@ -186,7 +187,8 @@ map.on('click', e => {
     popup?.remove(); popup = new maplibregl.Popup({ offset: 14, closeButton: false, maxWidth: '260px' }).setLngLat(poi.geometry.coordinates).setDOMContent(box).addTo(map);
     return;
   }
-  const fs = map.queryRenderedFeatures(e.point, { layers: ['stops-label', 'stops-dot', 'stops-fill'].filter(l => map.getLayer(l)) });
+  const layers = map.getZoom() < 13 ? ['stops-label', 'stops-dot', 'stops-fill'] : ['stops-label'];
+  const fs = map.queryRenderedFeatures(e.point, { layers: layers.filter(l => map.getLayer(l)) });
   if (!fs.length) { if (!$('#sheet').hidden && selected === null) closeSheet(); return; }
   const ids = new Set(); let name = '';
   for (const f of fs) { JSON.parse(f.properties.trips).forEach(i => ids.add(i)); name = name || f.properties.name; }
