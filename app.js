@@ -17,8 +17,10 @@ function confirmDlg(text, yes = 'Elimina') {
     $('#dlgYes').onclick = () => done(true); $('#dlgNo').onclick = () => done(false);
   });
 }
-const TYPE_IT = { country: 'Stato', state: 'Regione / stato federato', region: 'Regione', province: 'Provincia', county: 'Contea / provincia', state_district: 'Distretto', municipality: 'Comune', city: 'Città', town: 'Città', village: 'Paese', hamlet: 'Frazione', suburb: 'Quartiere', quarter: 'Quartiere', neighbourhood: 'Zona', city_district: 'Municipio / distretto', island: 'Isola', archipelago: 'Arcipelago', continent: 'Continente', peak: 'Vetta', tourism: 'Attrazione', attraction: 'Attrazione', museum: 'Museo', park: 'Parco', road: 'Strada', square: 'Piazza' };
-const typeLabel = r => TYPE_IT[r.addresstype] || TYPE_IT[r.type] || (r.addresstype || r.type || 'Luogo').replace(/_/g, ' ');
+const TYPE_IT = { country: 'Stato', state: 'Regione', region: 'Regione', province: 'Provincia', county: 'Contea / provincia', state_district: 'Distretto', municipality: 'Comune', city: 'Città', town: 'Città', village: 'Paese', hamlet: 'Frazione', suburb: 'Quartiere', quarter: 'Quartiere', neighbourhood: 'Zona', city_district: 'Municipio / distretto', island: 'Isola', archipelago: 'Arcipelago', continent: 'Continente', peak: 'Vetta', tourism: 'Attrazione', attraction: 'Attrazione', museum: 'Museo', park: 'Parco', road: 'Strada', square: 'Piazza' };
+const FED = ['US', 'DE', 'AT', 'AU', 'BR', 'MX', 'IN', 'NG', 'MY', 'VE'];
+const typeName = (t, cc) => t === 'state' && FED.includes(cc) ? 'Stato federato' : TYPE_IT[t];
+const typeLabel = r => typeName(r.addresstype, (r.address?.country_code || '').toUpperCase()) || TYPE_IT[r.type] || (r.addresstype || r.type || 'Luogo').replace(/_/g, ' ');
 const LODGING = ['Albergo', 'B&B', 'Casa / appartamento', 'Ostello', 'Campeggio', 'Altro'];
 
 // ---------- geometria ----------
@@ -248,7 +250,7 @@ function tripItem(t) {
 }
 function renderPlaceSheet() {
   const p = selected, here = tripsAtPlace(p);
-  openSheet(`<h2>${esc(p.name)}</h2><p class="sub">${esc(TYPE_IT[p.type] || p.type || '')}${p.label ? ' · ' + esc(p.label) : ''}</p>
+  openSheet(`<h2>${esc(p.name)}</h2><p class="sub">${esc(typeName(p.type, p.cc) || p.type || '')}${p.label ? ' · ' + esc(p.label) : ''}</p>
     <button class="btn wide" id="addTrip">+ Aggiungi trip</button>
     ${here.length ? `<h3>I tuoi trip qui</h3>${here.map(tripItem).join('')}` : ''}`);
   $('#addTrip').onclick = () => openEditor(null, p);
