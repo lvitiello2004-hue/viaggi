@@ -154,7 +154,12 @@ map.on('load', () => {
   map.addLayer({ id: 'stops-dot', type: 'circle', source: 'stopPts', paint: { 'circle-color': '#3ddc84', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 4, 8, 6], 'circle-stroke-color': '#06210f', 'circle-stroke-width': 1.5, 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 9, 1, 12, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 9, 1, 12, 0] } });
   map.addLayer({ id: 'stops-label', type: 'symbol', source: 'stopPts', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 2, 12, 10, 15], 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-allow-overlap': false }, paint: { 'text-color': '#7dffb5', 'text-halo-color': '#06140c', 'text-halo-width': 1.8 } });
 
-  for (const id of ['stops-fill', 'stops-dot', 'stops-label']) {
+  // migliori ristoranti (stelline gialle) e miglior albergo (puntino arancione): solo a zoom da quartiere
+  map.addImage('best-star', starImage(), { pixelRatio: 2 });
+  map.addSource('pois', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'poi-hotel', type: 'circle', source: 'pois', minzoom: 14, filter: ['==', ['get', 'k'], 'lodgings'], paint: { 'circle-color': '#ff8c1a', 'circle-radius': 8, 'circle-stroke-color': '#2a1400', 'circle-stroke-width': 2 } });
+  map.addLayer({ id: 'poi-rest', type: 'symbol', source: 'pois', minzoom: 14, filter: ['==', ['get', 'k'], 'restaurants'], layout: { 'icon-image': 'best-star', 'icon-allow-overlap': true, 'icon-size': 1 } });
+  for (const id of ['stops-fill', 'stops-dot', 'stops-label', 'poi-rest', 'poi-hotel']) {
     map.on('mouseenter', id, () => map.getCanvas().style.cursor = 'pointer');
     map.on('mouseleave', id, () => map.getCanvas().style.cursor = '');
   }
@@ -162,7 +167,25 @@ map.on('load', () => {
   renderMapTrips();
 });
 
+function starImage() {
+  const c = document.createElement('canvas'); c.width = c.height = 52;
+  const g = c.getContext('2d'); g.beginPath();
+  for (let i = 0; i < 10; i++) { const r = i % 2 ? 10 : 23, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(26 + r * Math.cos(a), 27 + r * Math.sin(a)); }
+  g.closePath(); g.fillStyle = '#ffc93c'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#3a2a00'; g.stroke();
+  return g.getImageData(0, 0, 52, 52);
+}
+let popup;
 map.on('click', e => {
+  const poi = map.queryRenderedFeatures(e.point, { layers: ['poi-rest', 'poi-hotel'].filter(l => map.getLayer(l)) })[0];
+  if (poi) {
+    const p = poi.properties, box = document.createElement('div');
+    const b = document.createElement('b'); b.textContent = p.name; box.append(b);
+    const v = document.createElement('div'); v.className = 'pv';
+    v.textContent = p.k === 'restaurants' ? `Ristorante · ${num(p.total)}/5 stelle` : `${p.kind} · ${p.total}/10`; box.append(v);
+    if (p.address) { const a = document.createElement('small'); a.textContent = p.address; box.append(a); }
+    popup?.remove(); popup = new maplibregl.Popup({ offset: 14, closeButton: false, maxWidth: '260px' }).setLngLat(poi.geometry.coordinates).setDOMContent(box).addTo(map);
+    return;
+  }
   const fs = map.queryRenderedFeatures(e.point, { layers: ['stops-label', 'stops-dot', 'stops-fill'].filter(l => map.getLayer(l)) });
   if (!fs.length) { if (!$('#sheet').hidden && selected === null) closeSheet(); return; }
   const ids = new Set(); let name = '';
@@ -184,9 +207,28 @@ function renderMapTrips() {
     pts.push({ type: 'Feature', geometry: { type: 'Point', coordinates: s.center }, properties: props });
   }
   map.getSource('stops').setData({ type: 'FeatureCollection', features: polys });
+  map.getSource('pois').setData({ type: 'FeatureCollection', features: bestPois() });
   map.getSource('stopPts').setData({ type: 'FeatureCollection', features: pts });
 }
 
+// per ogni tappa (tutti i trip insieme): 5 ristoranti e 1 albergo col totale più alto, solo se "ci ritornerei?" > 0;
+// a parità di voto vince il trip più recente
+function bestPois() {
+  const groups = new Map();
+  for (const t of trips) for (const s of t.stops) for (const k of ['restaurants', 'lodgings']) for (const r of s[k]) {
+    if (!r.loc || !(r.cats?.torno > 0)) continue;
+    const g = s.key + '|' + k;
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push({ r, k, total: total(k, r), when: t.end || t.start || '', upd: t.updated || 0 });
+  }
+  const out = [];
+  for (const [g, list] of groups) {
+    list.sort((a, b) => b.total - a.total || b.when.localeCompare(a.when) || b.upd - a.upd);
+    for (const x of list.slice(0, x0(g))) out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: x.r.loc }, properties: { k: x.k, name: x.r.name || 'Senza nome', total: x.total, kind: x.r.kind || '', address: x.r.address || '' } });
+  }
+  return out;
+}
+const x0 = g => g.endsWith('|restaurants') ? 5 : 1;
 const admin1Cache = {};
 async function showAdmin1(cc) {
   if (!mapReady) return;
@@ -270,12 +312,40 @@ function closeSheet() { $('#sheet').hidden = true; }
 function openPage(html) { $('#pageBody').onclick = null; $('#pageBody').innerHTML = html; $('#page').hidden = false; $('#page').scrollTop = 0; }
 function closePage() { $('#page').hidden = true; $('#pageBody').innerHTML = ''; }
 
-// ---------- stelle ----------
+// ---------- stelle (solo visualizzazione) ----------
 const STAR = (fill) => `<svg viewBox="0 0 24 24"><defs><linearGradient id="g${fill}"><stop offset="${fill}%" stop-color="#ffc93c"/><stop offset="${fill}%" stop-color="#3a4352"/></linearGradient></defs><path fill="url(#g${fill})" d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.5l6.6-.9z"/></svg>`;
-function starsHTML(v, ro, path = '') {
-  let h = `<span class="stars${ro ? ' ro' : ''}" ${path}>`;
-  for (let i = 1; i <= 5; i++) { const f = v >= i ? 100 : v >= i - .5 ? 50 : 0; h += `<span class="s" data-n="${i}">${STAR(f)}</span>`; }
-  return h + `</span><span class="starVal">${String(v).replace('.', ',')}/5</span>`;
+const num = v => String(v).replace('.', ',');
+function starsHTML(v) {
+  let h = '<span class="stars ro">';
+  for (let i = 1; i <= 5; i++) { const f = v >= i ? 100 : v >= i - .5 ? 50 : 0; h += `<span class="s">${STAR(f)}</span>`; }
+  return h + `</span><span class="starVal">${num(v)}/5</span>`;
+}
+
+// ---------- voti a categorie ----------
+// Ristoranti: 5 categorie da 0 / ½ / 1 stella (totale 0–5). Alberghi: 5 categorie da 0 / 1 / 2 punti (totale 0–10).
+const CATS = {
+  restaurants: { steps: [0, .5, 1], list: [['pos', 'Posizione'], ['menu', 'Menù'], ['amb', 'Ambiente'], ['conto', 'Conto'], ['torno', 'Ci ritornerei?']] },
+  lodgings: { steps: [0, 1, 2], list: [['pos', 'Posizione'], ['camera', 'Camera'], ['amb', 'Ambiente'], ['costo', 'Costo'], ['torno', 'Ci ritornerei?']] },
+};
+const blankCats = k => Object.fromEntries(CATS[k].list.map(([c]) => [c, 0]));
+const total = (k, r) => CATS[k].list.reduce((a, [c]) => a + (r.cats?.[c] || 0), 0);
+// i voti dati con la versione precedente (stars/score) non si convertono: si ripartono da zero con le categorie
+function upgradeTrip(t) {
+  t.transports = t.transports || [];
+  for (const s of t.stops) {
+    for (const k of ['restaurants', 'lodgings']) for (const r of s[k]) if (!r.cats) r.cats = blankCats(k);
+    for (const k of ['restaurants', 'lodgings', 'shops', 'places']) for (const r of s[k]) { if (r.address == null) r.address = ''; if (r.loc === undefined) r.loc = null; }
+  }
+  return t;
+}
+function catsEditHTML(k, r, path) {
+  const c = CATS[k];
+  return `<div class="cats">${c.list.map(([id, label]) => `<div class="cat"><span>${label}</span><span class="seg">${c.steps.map(v =>
+    `<button type="button" class="${(r.cats[id] || 0) === v ? 'on' : ''}" data-cat="${id}" data-val="${v}" ${path}>${v === .5 ? '½' : v}</button>`).join('')}</span></div>`).join('')}</div>`;
+}
+function catsViewHTML(k, r) {
+  const c = CATS[k];
+  return `<div class="catsView">${c.list.map(([id, label]) => `<span>${label} <b>${num(r.cats?.[id] || 0)}</b></span>`).join('')}</div>`;
 }
 
 // ---------- editor trip ----------
@@ -287,8 +357,8 @@ function openEditor(tripId, place) {
   closeSheet();
   const t = tripId && trips.find(x => x.id === tripId);
   draftOrig = t || null;
-  draft = t ? clone(t) : { id: uid(), title: place.name, place: { key: place.key, name: place.name, type: place.type, cc: place.cc, bbox: place.bbox, center: place.center }, start: '', end: '', stops: [], created: Date.now() };
-  newPhotos = []; removedPhotos = [];
+  draft = t ? upgradeTrip(clone(t)) : { id: uid(), title: place.name, place: { key: place.key, name: place.name, type: place.type, cc: place.cc, bbox: place.bbox, center: place.center }, start: '', end: '', stops: [], transports: [], created: Date.now() };
+  newPhotos = []; removedPhotos = []; addrResults = {};
   openStops = new Set(draft.stops.map(s => s.id));
   renderEditor();
 }
@@ -303,6 +373,11 @@ function renderEditor() {
     <div><label class="f" for="edStart">Dal</label><input class="in" type="date" id="edStart" value="${esc(d.start)}"></div>
     <div><label class="f" for="edEnd">Al</label><input class="in" type="date" id="edEnd" value="${esc(d.end)}"></div>
   </div>
+  <div class="sec"><h4>Trasporti<button data-addtr="1">+ Trasporto</button></h4>
+  ${d.transports.map((tr, j) => `<div class="item"><button class="x" data-deltr="${j}" aria-label="Rimuovi">&times;</button>
+    <input class="in" data-tr="${j}" data-f="type" value="${esc(tr.type)}" placeholder="Tipo (es. metro, Bolt, volo interno)">
+    <input class="in" data-tr="${j}" data-f="note" value="${esc(tr.note)}" placeholder="Nota (facoltativa)">
+    <div class="cat"><span>Voto</span><span class="seg">${[1, 2, 3, 4, 5].map(v => `<button type="button" class="${tr.score === v ? 'on' : ''}" data-trscore="${v}" data-tr="${j}">${v}</button>`).join('')}</span></div></div>`).join('') || '<p class="empty">Nessuno</p>'}</div>
   <h3>Tappe</h3>
   <div class="stopSearch"><input class="in" id="stopQ" placeholder="Cerca una tappa in ${esc(d.place.name)}" enterkeyhint="search"><button class="ghost" id="stopGo">Cerca</button></div>
   <div id="stopRes"></div>
@@ -312,18 +387,28 @@ function renderEditor() {
   `);
   fillPhotos($('#pageBody'));
 }
+let addrResults = {};
+function addrHTML(k, r, i, j) {
+  const p = `data-s="${i}" data-k="${k}" data-i="${j}"`;
+  const res = addrResults[r.id];
+  return `<div class="addr"><input class="in" ${p} data-f="address" value="${esc(r.address)}" placeholder="Indirizzo"><button type="button" class="ghost" data-findaddr="1" ${p}>Trova</button></div>
+  ${r.loc ? `<p class="locOk"><span class="dot"></span>Posizione salvata sulla mappa <button type="button" class="linkBtn" data-clearloc="1" ${p}>togli</button></p>` : ''}
+  ${res ? (res.length ? res.map((x, n) => `<button type="button" class="res" data-pickaddr="${n}" ${p}><small>${esc(x.display_name)}</small></button>`).join('') : '<p class="empty">Indirizzo non trovato: prova a scriverlo in modo diverso.</p>') : ''}`;
+}
 function stopEditorHTML(s, i) {
   const sec = (k, title, addLabel, body) => `<div class="sec"><h4>${title}<button data-add="${k}" data-s="${i}">+ ${addLabel}</button></h4>${body || '<p class="empty">Nessuno</p>'}</div>`;
   const f = (k, j, field, val, ph) => `<input class="in" data-s="${i}" data-k="${k}" data-i="${j}" data-f="${field}" value="${esc(val)}" placeholder="${ph}">`;
   const x = (k, j) => `<button class="x" data-del="${k}" data-s="${i}" data-i="${j}" aria-label="Rimuovi">&times;</button>`;
+  const path = (k, j) => `data-s="${i}" data-k="${k}" data-i="${j}"`;
   return `<details class="card" data-stop="${esc(s.id)}" ${openStops.has(s.id) ? 'open' : ''}>
   <summary><span class="dot"></span>${esc(s.name)}<span class="chev">›</span></summary>
-  ${sec('restaurants', 'Ristoranti', 'Ristorante', s.restaurants.map((r, j) => `<div class="item">${x('restaurants', j)}${f('restaurants', j, 'name', r.name, 'Nome del ristorante')}${starsHTML(r.stars, false, `data-s="${i}" data-i="${j}"`)}</div>`).join(''))}
+  ${sec('restaurants', 'Ristoranti', 'Ristorante', s.restaurants.map((r, j) => `<div class="item">${x('restaurants', j)}${f('restaurants', j, 'name', r.name, 'Nome del ristorante')}${addrHTML('restaurants', r, i, j)}
+     ${catsEditHTML('restaurants', r, path('restaurants', j))}<div class="tot">${starsHTML(total('restaurants', r))}</div></div>`).join(''))}
   ${sec('lodgings', 'Dove ho dormito', 'Alloggio', s.lodgings.map((r, j) => `<div class="item">${x('lodgings', j)}${f('lodgings', j, 'name', r.name, 'Nome della struttura')}
-     <select class="in" data-s="${i}" data-k="lodgings" data-i="${j}" data-f="kind">${LODGING.map(o => `<option ${o === r.kind ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
-     <div class="score"><input type="range" min="0" max="10" step="1" value="${r.score}" data-s="${i}" data-k="lodgings" data-i="${j}" data-f="score" aria-label="Voto"><b>${r.score}/10</b></div></div>`).join(''))}
-  ${sec('shops', 'Negozi interessanti', 'Negozio', s.shops.map((r, j) => `<div class="item">${x('shops', j)}${f('shops', j, 'name', r.name, 'Nome del negozio')}${f('shops', j, 'sells', r.sells, 'Cosa vende')}</div>`).join(''))}
-  ${sec('places', 'Luoghi da visitare', 'Luogo', s.places.map((r, j) => `<div class="item">${x('places', j)}${f('places', j, 'name', r.name, 'Nome del luogo')}
+     <select class="in" data-s="${i}" data-k="lodgings" data-i="${j}" data-f="kind">${LODGING.map(o => `<option ${o === r.kind ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>${addrHTML('lodgings', r, i, j)}
+     ${catsEditHTML('lodgings', r, path('lodgings', j))}<div class="tot">Totale <span class="badge">${total('lodgings', r)}/10</span></div></div>`).join(''))}
+  ${sec('shops', 'Negozi interessanti', 'Negozio', s.shops.map((r, j) => `<div class="item">${x('shops', j)}${f('shops', j, 'name', r.name, 'Nome del negozio')}${f('shops', j, 'sells', r.sells, 'Cosa vende')}${addrHTML('shops', r, i, j)}</div>`).join(''))}
+  ${sec('places', 'Luoghi da visitare', 'Luogo', s.places.map((r, j) => `<div class="item">${x('places', j)}${f('places', j, 'name', r.name, 'Nome del luogo')}${addrHTML('places', r, i, j)}
      <div class="photos">${r.photos.map((ph, n) => `<div class="ph"><img data-ph="${esc(ph)}" alt=""><button class="x" data-delph="${n}" data-s="${i}" data-i="${j}" aria-label="Rimuovi foto">&times;</button></div>`).join('')}
      <label class="addPh">+ Foto<input type="file" accept="image/*" multiple data-s="${i}" data-i="${j}"></label></div></div>`).join(''))}
   <button class="ghost wide" data-delstop="${i}" style="margin-top:12px">Rimuovi tappa</button>
@@ -336,10 +421,11 @@ $('#pageBody').addEventListener('input', e => {
   if (el.id === 'edTitle') draft.title = el.value;
   else if (el.id === 'edStart') draft.start = el.value;
   else if (el.id === 'edEnd') draft.end = el.value;
+  else if (el.dataset.tr != null && el.dataset.f) draft.transports[+el.dataset.tr][el.dataset.f] = el.value;
   else if (el.dataset.f) {
-    const v = el.dataset.f === 'score' ? +el.value : el.value;
-    draft.stops[+el.dataset.s][el.dataset.k][+el.dataset.i][el.dataset.f] = v;
-    if (el.dataset.f === 'score') el.nextElementSibling.textContent = v + '/10';
+    const item = draft.stops[+el.dataset.s][el.dataset.k][+el.dataset.i];
+    item[el.dataset.f] = el.value;
+    if (el.dataset.f === 'address') item.loc = null; // indirizzo cambiato: la posizione va ritrovata
   }
 });
 $('#pageBody').addEventListener('change', async e => {
@@ -364,44 +450,46 @@ $('#pageBody').addEventListener('toggle', e => {
 }, true);
 $('#pageBody').addEventListener('click', async e => {
   if (!draft) return;
-  const el = e.target;
-  // stelle (mezze stelle: metà sinistra = ,5)
-  const star = el.closest('.stars:not(.ro) .s');
-  if (star) {
-    const box = star.closest('.stars'), r = star.getBoundingClientRect();
-    const n = +star.dataset.n, v = (e.clientX - r.left) < r.width / 2 ? n - .5 : n;
-    const item = draft.stops[+box.dataset.s].restaurants[+box.dataset.i];
-    item.stars = item.stars === v ? 0 : v;
-    box.nextElementSibling.remove(); box.insertAdjacentHTML('afterend', starsHTML(item.stars, false, `data-s="${box.dataset.s}" data-i="${box.dataset.i}"`)); box.remove();
-    return;
-  }
-  const t = el.closest('button'); if (!t) return;
+  const t = e.target.closest('button'); if (!t) return;
+  const ds = t.dataset;
+  const item = () => draft.stops[+ds.s][ds.k][+ds.i];
   if (t.id === 'edCancel') return cancelEditor();
   if (t.id === 'edSave') return saveEditor();
   if (t.id === 'edDelete') return deleteTrip(draft.id);
   if (t.id === 'stopGo') return searchStop();
   if (t.id === 'stopSelf') return addStopFromPlace();
-  if (t.dataset.add) {
-    const s = draft.stops[+t.dataset.s];
-    const blank = { restaurants: { name: '', stars: 0 }, lodgings: { name: '', kind: LODGING[0], score: 7 }, shops: { name: '', sells: '' }, places: { name: '', photos: [] } }[t.dataset.add];
-    s[t.dataset.add].push({ id: uid(), ...blank });
-    renderEditorKeepScroll(); return;
+  if (ds.cat) { item().cats[ds.cat] = +ds.val; return renderEditorKeepScroll(); }
+  if (ds.addtr) { draft.transports.push({ id: uid(), type: '', note: '', score: 0 }); return renderEditorKeepScroll(); }
+  if (ds.deltr) { draft.transports.splice(+ds.deltr, 1); return renderEditorKeepScroll(); }
+  if (ds.trscore) { draft.transports[+ds.tr].score = +ds.trscore; return renderEditorKeepScroll(); }
+  if (ds.findaddr) return findAddress(draft.stops[+ds.s], item());
+  if (ds.pickaddr) {
+    const it = item(), r = addrResults[it.id][+ds.pickaddr];
+    it.loc = [+r.lon, +r.lat]; if (!it.address.trim()) it.address = r.display_name;
+    delete addrResults[it.id]; return renderEditorKeepScroll();
   }
-  if (t.dataset.del) { draft.stops[+t.dataset.s][t.dataset.del].splice(+t.dataset.i, 1); renderEditorKeepScroll(); return; }
-  if (t.dataset.delph) {
-    const pl = draft.stops[+t.dataset.s].places[+t.dataset.i];
-    removedPhotos.push(...pl.photos.splice(+t.dataset.delph, 1)); renderEditorKeepScroll(); return;
+  if (ds.clearloc) { item().loc = null; return renderEditorKeepScroll(); }
+  if (ds.add) {
+    const s = draft.stops[+ds.s], k = ds.add;
+    const blank = { restaurants: { name: '', cats: blankCats('restaurants') }, lodgings: { name: '', kind: LODGING[0], cats: blankCats('lodgings') }, shops: { name: '', sells: '' }, places: { name: '', photos: [] } }[k];
+    s[k].push({ id: uid(), address: '', loc: null, ...blank });
+    return renderEditorKeepScroll();
   }
-  if (t.dataset.delstop) {
-    const s = draft.stops[+t.dataset.delstop];
+  if (ds.del) { draft.stops[+ds.s][ds.del].splice(+ds.i, 1); return renderEditorKeepScroll(); }
+  if (ds.delph) {
+    const pl = draft.stops[+ds.s].places[+ds.i];
+    removedPhotos.push(...pl.photos.splice(+ds.delph, 1)); return renderEditorKeepScroll();
+  }
+  if (ds.delstop) {
+    const s = draft.stops[+ds.delstop];
     if (await confirmDlg(`Rimuovere la tappa “${s.name}” con tutte le sue valutazioni?`, 'Rimuovi')) {
       s.places.forEach(p => removedPhotos.push(...p.photos));
-      draft.stops.splice(+t.dataset.delstop, 1); renderEditorKeepScroll();
+      draft.stops.splice(+ds.delstop, 1); renderEditorKeepScroll();
     }
     return;
   }
-  if (t.dataset.stopres) {
-    const r = stopResults[+t.dataset.stopres];
+  if (ds.stopres) {
+    const r = stopResults[+ds.stopres];
     const s = blankStop(r);
     if (draft.stops.some(x => x.key === s.key)) { toast('Questa tappa c’è già'); return; }
     draft.stops.push(s); openStops.add(s.id);
@@ -411,6 +499,21 @@ $('#pageBody').addEventListener('click', async e => {
 });
 $('#pageBody').addEventListener('keydown', e => { if (e.target.id === 'stopQ' && e.key === 'Enter') { e.preventDefault(); searchStop(); } });
 function renderEditorKeepScroll() { const y = $('#page').scrollTop; renderEditor(); $('#page').scrollTop = y; }
+
+// cerca l'indirizzo dentro la tappa (se non lo trova lì, prova aggiungendo il nome della tappa)
+async function findAddress(stop, it) {
+  const text = (it.address || it.name || '').trim();
+  if (!text) { toast('Scrivi prima l’indirizzo o il nome'); return; }
+  toast('Cerco l’indirizzo…');
+  const b = mainBbox(stop.geom);
+  try {
+    let res = [];
+    if (b) { const m = .02; res = await nominatim({ q: text, limit: 5, polygon_geojson: 0, viewbox: `${b[0] - m},${b[3] + m},${b[2] + m},${b[1] - m}`, bounded: 1 }); }
+    if (!res.length) res = await nominatim({ q: `${text}, ${stop.name}`, limit: 5, polygon_geojson: 0 });
+    addrResults[it.id] = res;
+  } catch { toast('Ricerca non riuscita, riprova'); return; }
+  renderEditorKeepScroll();
+}
 
 let stopResults = [];
 async function searchStop() {
@@ -489,10 +592,11 @@ function openViewer(id) {
   closeSheet();
   const stop = s => {
     const parts = [];
-    if (s.restaurants.length) parts.push(`<div class="sec"><h4>Ristoranti</h4>${s.restaurants.map(r => `<div class="vrow"><span>${esc(r.name || 'Senza nome')}</span><span>${starsHTML(r.stars, true)}</span></div>`).join('')}</div>`);
-    if (s.lodgings.length) parts.push(`<div class="sec"><h4>Dove ho dormito</h4>${s.lodgings.map(r => `<div class="vrow"><span>${esc(r.name || 'Senza nome')}<small>${esc(r.kind)}</small></span><span class="badge">${r.score}/10</span></div>`).join('')}</div>`);
-    if (s.shops.length) parts.push(`<div class="sec"><h4>Negozi interessanti</h4>${s.shops.map(r => `<div class="vrow"><span>${esc(r.name || 'Senza nome')}<small>${esc(r.sells)}</small></span></div>`).join('')}</div>`);
-    if (s.places.length) parts.push(`<div class="sec"><h4>Luoghi da visitare</h4>${s.places.map(r => `<div style="margin:8px 0 14px"><b>${esc(r.name || 'Senza nome')}</b>${r.photos.length ? `<div class="photos big">${r.photos.map(ph => `<div class="ph"><img data-ph="${esc(ph)}" data-zoom alt=""></div>`).join('')}</div>` : ''}</div>`).join('')}</div>`);
+    const addr = r => r.address ? `<small>${esc(r.address)}</small>` : '';
+    if (s.restaurants.length) parts.push(`<div class="sec"><h4>Ristoranti</h4>${s.restaurants.map(r => `<div class="vrow col"><div class="vtop"><span>${esc(r.name || 'Senza nome')}${addr(r)}</span><span class="nowrap">${starsHTML(total('restaurants', r))}</span></div>${catsViewHTML('restaurants', r)}</div>`).join('')}</div>`);
+    if (s.lodgings.length) parts.push(`<div class="sec"><h4>Dove ho dormito</h4>${s.lodgings.map(r => `<div class="vrow col"><div class="vtop"><span>${esc(r.name || 'Senza nome')}<small>${esc(r.kind)}${r.address ? ' · ' + esc(r.address) : ''}</small></span><span class="badge">${total('lodgings', r)}/10</span></div>${catsViewHTML('lodgings', r)}</div>`).join('')}</div>`);
+    if (s.shops.length) parts.push(`<div class="sec"><h4>Negozi interessanti</h4>${s.shops.map(r => `<div class="vrow"><span>${esc(r.name || 'Senza nome')}<small>${esc(r.sells)}</small>${addr(r)}</span></div>`).join('')}</div>`);
+    if (s.places.length) parts.push(`<div class="sec"><h4>Luoghi da visitare</h4>${s.places.map(r => `<div style="margin:8px 0 14px"><b>${esc(r.name || 'Senza nome')}</b>${addr(r).replace('<small>', '<small style="display:block;color:var(--muted)">')}${r.photos.length ? `<div class="photos big">${r.photos.map(ph => `<div class="ph"><img data-ph="${esc(ph)}" data-zoom alt=""></div>`).join('')}</div>` : ''}</div>`).join('')}</div>`);
     return `<details class="card" open><summary><span class="dot"></span>${esc(s.name)}<span class="chev">›</span></summary>
       ${parts.join('') || '<p class="empty">Nessuna valutazione per questa tappa.</p>'}
       <button class="ghost wide" data-fly="${esc(s.id)}" style="margin-top:10px">Mostra sulla mappa</button></details>`;
@@ -501,6 +605,7 @@ function openViewer(id) {
     <div class="bar"><button class="iconBtn" id="vwClose">Chiudi</button><span class="t">${esc(t.title)}</span><button class="iconBtn" id="vwEdit">Modifica</button></div>
     <h2 style="margin-top:14px">${esc(t.title)}</h2>
     <p class="sub">${esc(fmtRange(t.start, t.end))} · ${esc(t.place.name)}</p>
+    ${t.transports.length ? `<div class="card"><h4 class="cardH">Trasporti</h4>${t.transports.map(tr => `<div class="vrow"><span>${esc(tr.type || 'Trasporto')}<small>${esc(tr.note)}</small></span><span class="badge">${tr.score ? tr.score + '/5' : '–'}</span></div>`).join('')}</div>` : ''}
     ${t.stops.map(stop).join('') || '<p class="empty">Nessuna tappa. Tocca Modifica per aggiungerne.</p>'}
   `);
   fillPhotos($('#pageBody'));
@@ -566,7 +671,7 @@ async function importBackup(file) {
 
 // ---------- avvio ----------
 async function loadTrips() {
-  try { trips = await DB.allTrips(); } catch { trips = []; toast('Il browser non permette di salvare dati'); }
+  try { trips = (await DB.allTrips()).map(upgradeTrip); } catch { trips = []; toast('Il browser non permette di salvare dati'); }
   renderMapTrips();
 }
 loadTrips();
