@@ -1,0 +1,3 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-69.997,12.5776],[-70.0488,12.6322],[-70.058,12.5372],[-69.888,12.4176],[-69.8802,12.4536],[-69.9364,12.5318],[-69.997,12.5776]]]},"properties":{"iso":"AW","n":"Aruba","g":"AW|ABW-5150"}}
+]}

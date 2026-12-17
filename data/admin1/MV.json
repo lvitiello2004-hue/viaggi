@@ -1,0 +1,23 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.0976,-0.5998],[73.095,-0.6046],[73.1112,-0.6412],[73.1116,-0.6172],[73.0976,-0.5998]]]},"properties":{"iso":"MV","n":"Atollo Seenu","g":"MV|MDV-5243"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.435,-0.2836],[73.4352,-0.2936],[73.443,-0.2928],[73.435,-0.2836]]]},"properties":{"iso":"MV","n":"atollo Gnaviyani","g":"MV|MDV-5242"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.0954,0.228],[73.0988,0.2164],[73.1044,0.2196],[73.0954,0.228]]]},"properties":{"iso":"MV","n":"atollo Gaafu Dhaalu","g":"MV|MDV-5241"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.5134,0.3878],[73.5066,0.3878],[73.5086,0.3806],[73.5134,0.3878]]]},"properties":{"iso":"MV","n":"Atollo Gaafu Alif","g":"MV|MDV-5240"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[72.9284,3.552],[72.92,3.5522],[72.9118,3.5418],[72.9284,3.552]]]},"properties":{"iso":"MV","n":"Atollo Alif Dhaal","g":"MV|MDV-5232"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.4774,3.9422],[73.4692,3.937],[73.47,3.9352],[73.4774,3.9422]]]},"properties":{"iso":"MV","n":"atollo Kaafu","g":"MV|MDV-5230"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[72.957,4.4384],[72.9434,4.4316],[72.956,4.4222],[72.957,4.4384]]]},"properties":{"iso":"MV","n":"Atollo Alif Alif","g":"MV|MDV-5231"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[72.9794,4.8954],[72.9726,4.8944],[72.97,4.8904],[72.9696,4.8808],[72.9794,4.8954]]]},"properties":{"iso":"MV","n":"Atollo Baa","g":"MV|MDV-5228"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.6296,5.4186],[73.6278,5.4132],[73.6324,5.3862],[73.6368,5.4028],[73.6296,5.4186]]]},"properties":{"iso":"MV","n":"Atollo Lhaviyani","g":"MV|MDV-5229"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[72.9316,5.969],[72.9258,5.9632],[72.9302,5.957],[72.9316,5.969]]]},"properties":{"iso":"MV","n":"atollo Raa","g":"MV|MDV-5226"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.2418,6.2396],[73.2364,6.2322],[73.244,6.2316],[73.2418,6.2396]]]},"properties":{"iso":"MV","n":"atollo Shaviyani","g":"MV|MDV-5225"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.553,1.9324],[73.5498,1.925],[73.5408,1.8924],[73.5456,1.9016],[73.5488,1.9114],[73.553,1.9324]]]},"properties":{"iso":"MV","n":"atollo Laamu","g":"MV|MDV-5239"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.3542,2.4372],[73.3538,2.429],[73.3626,2.385],[73.3662,2.4116],[73.3542,2.4372]]]},"properties":{"iso":"MV","n":"Atollo Thaa","g":"MV|MDV-5238"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.0224,2.7416],[73.028,2.7382],[73.0322,2.7452],[73.0224,2.7416]]]},"properties":{"iso":"MV","n":"Atollo Dhaalu","g":"MV|MDV-5237"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.3992,2.7858],[73.3944,2.7844],[73.3918,2.7814],[73.3906,2.7754],[73.3992,2.7858]]]},"properties":{"iso":"MV","n":"Atollo Meemu","g":"MV|MDV-5236"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.0318,3.253],[73.029,3.2468],[73.0356,3.2478],[73.0318,3.253]]]},"properties":{"iso":"MV","n":"Atollo Faafu","g":"MV|MDV-5233"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.7476,3.4512],[73.7486,3.4482],[73.7532,3.4464],[73.7476,3.4512]]]},"properties":{"iso":"MV","n":"atollo Vaavu","g":"MV|MDV-5235"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.5462,4.243],[73.512,4.1864],[73.5382,4.1834],[73.5462,4.243]]]},"properties":{"iso":"MV","n":"Male","g":"MV|MDV-5234"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.3928,5.7376],[73.3826,5.7222],[73.3808,5.7146],[73.3928,5.7376]]]},"properties":{"iso":"MV","n":"Atollo Noonu","g":"MV|MDV-5227"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.1596,6.7866],[73.136,6.7412],[73.1448,6.7356],[73.1666,6.7804],[73.1596,6.7866]]]},"properties":{"iso":"MV","n":"atollo Haa Dhaalu","g":"MV|MDV-5224"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[73.214,6.9186],[73.205,6.9118],[73.201,6.8932],[73.2088,6.891],[73.214,6.9186]]]},"properties":{"iso":"MV","n":"Atollo Haa Alif","g":"MV|MDV-5223"}}
+]}

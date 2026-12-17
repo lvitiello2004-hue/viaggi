@@ -1,0 +1,17 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.0134,18.272],[-62.9952,18.2562],[-62.9948,18.2346],[-62.9946,18.2748],[-63,18.2674],[-63.0074,18.273],[-63.0134,18.272]]]},"properties":{"iso":"AI","n":"East End","g":"AI|AIA-5115"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.0134,18.272],[-63.023,18.2704],[-63.0482,18.2354],[-63.0442,18.2322],[-63.0292,18.2352],[-62.9952,18.2562],[-63.0134,18.272]]]},"properties":{"iso":"AI","n":"Stoney Ground","g":"AI|AIA-5123"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.023,18.2704],[-63.0612,18.2458],[-63.0482,18.2354],[-63.023,18.2704]]]},"properties":{"iso":"AI","n":"North Side","g":"AI|AIA-5119"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.0482,18.2354],[-63.0612,18.2458],[-63.0728,18.2314],[-63.047,18.2268],[-63.0442,18.2322],[-63.0482,18.2354]]]},"properties":{"iso":"AI","n":"The Valley","g":"AI|AIA-5126"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.0728,18.2314],[-63.078,18.226],[-63.0758,18.2162],[-63.0614,18.2192],[-63.047,18.2268],[-63.0728,18.2314]]]},"properties":{"iso":"AI","n":"North Hill","g":"AI|AIA-5118"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.078,18.226],[-63.0972,18.2124],[-63.0758,18.2162],[-63.078,18.226]]]},"properties":{"iso":"AI","n":"Sandy Ground","g":"AI|AIA-5120"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.0758,18.2162],[-63.0972,18.2124],[-63.1228,18.208],[-63.1226,18.1836],[-63.1138,18.1898],[-63.0726,18.2122],[-63.0614,18.2192],[-63.0758,18.2162]]]},"properties":{"iso":"AI","n":"South Hill","g":"AI|AIA-5122"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.1228,18.208],[-63.142,18.1982],[-63.1506,18.169],[-63.1226,18.1836],[-63.1228,18.208]]]},"properties":{"iso":"AI","n":"West End","g":"AI|AIA-5127"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.1138,18.1898],[-63.0614,18.1988],[-63.0614,18.2124],[-63.0726,18.2122],[-63.1138,18.1898]]]},"properties":{"iso":"AI","n":"Blowing Point","g":"AI|AIA-5114"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.0614,18.2192],[-63.0614,18.2124],[-63.0614,18.1988],[-63.0304,18.215],[-63.0342,18.228],[-63.047,18.2268],[-63.0614,18.2192]]]},"properties":{"iso":"AI","n":"The Farrington","g":"AI|AIA-5124"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.9952,18.2562],[-63.0292,18.2352],[-63.0342,18.228],[-63.0304,18.215],[-62.9948,18.2346],[-62.9952,18.2562]]]},"properties":{"iso":"AI","n":"Sandy Hill","g":"AI|AIA-5121"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.9946,18.2748],[-63.0074,18.273],[-63,18.2674],[-62.9946,18.2748]]]},"properties":{"iso":"AI","n":"Island Harbour","g":"AI|AIA-5117"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.252,18.273],[-63.2456,18.2832],[-63.2536,18.2868],[-63.2626,18.282],[-63.252,18.273]]]},"properties":{"iso":"AI","n":null,"g":"AI|AIA+99?"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.0726,18.2122],[-63.0614,18.2124],[-63.0614,18.2192],[-63.0726,18.2122]]]},"properties":{"iso":"AI","n":"George Hill","g":"AI|AIA-5116"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-63.0442,18.2322],[-63.047,18.2268],[-63.0342,18.228],[-63.0292,18.2352],[-63.0442,18.2322]]]},"properties":{"iso":"AI","n":"The Quarter","g":"AI|AIA-5125"}}
+]}

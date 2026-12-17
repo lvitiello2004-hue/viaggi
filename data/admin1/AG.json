@@ -1,0 +1,10 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.7262,17.0384],[-61.7334,17.0642],[-61.7742,17.0602],[-61.815,17.048],[-61.804,17.0074],[-61.7262,17.0384]]]},"properties":{"iso":"AG","n":"Saint Paul","g":"AG|ATG-5096"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.7262,17.0384],[-61.6856,17.0286],[-61.6676,17.0794],[-61.7148,17.093],[-61.7334,17.0642],[-61.7262,17.0384]]]},"properties":{"iso":"AG","n":"Saint Philip","g":"AG|ATG-5095"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.7334,17.0642],[-61.7148,17.093],[-61.7564,17.1142],[-61.7742,17.0714],[-61.7742,17.0602],[-61.7334,17.0642]]]},"properties":{"iso":"AG","n":"Saint Peter","g":"AG|ATG-5094"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.7564,17.1142],[-61.7934,17.165],[-61.7956,17.0836],[-61.7742,17.0714],[-61.7564,17.1142]]]},"properties":{"iso":"AG","n":"Saint George","g":"AG|ATG-5093"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.7742,17.0602],[-61.7742,17.0714],[-61.7956,17.0836],[-61.7934,17.165],[-61.8252,17.1688],[-61.8662,17.0868],[-61.815,17.048],[-61.7742,17.0602]]]},"properties":{"iso":"AG","n":"Saint John","g":"AG|ATG-5098"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.815,17.048],[-61.8662,17.0868],[-61.8904,17.0354],[-61.8518,17.0076],[-61.804,17.0074],[-61.815,17.048]]]},"properties":{"iso":"AG","n":"Saint Mary","g":"AG|ATG-5097"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.839,17.5934],[-61.7706,17.5456],[-61.7364,17.554],[-61.7288,17.605],[-61.7542,17.6688],[-61.8178,17.7032],[-61.86,17.6842],[-61.8572,17.601],[-61.839,17.5934]]]},"properties":{"iso":"AG","n":"Barbuda","g":"AG|ATG-5091"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.3456,16.9392],[-62.3482,16.9336],[-62.343,16.935],[-62.3456,16.9392]]]},"properties":{"iso":"AG","n":"Redonda","g":"AG|ATG-5092"}}
+]}

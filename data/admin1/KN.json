@@ -1,0 +1,16 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.6216,17.1284],[-62.5786,17.1454],[-62.6264,17.1406],[-62.6216,17.1284]]]},"properties":{"iso":"KN","n":"Saint Paul Charlestown","g":"KN|KNA-5108"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.6216,17.1284],[-62.5658,17.1006],[-62.5786,17.1454],[-62.6216,17.1284]]]},"properties":{"iso":"KN","n":"Saint John Figtree","g":"KN|KNA-5105"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.5658,17.1006],[-62.537,17.1384],[-62.5786,17.1454],[-62.5658,17.1006]]]},"properties":{"iso":"KN","n":"Saint George Gingerland","g":"KN|KNA-5102"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.537,17.1384],[-62.5464,17.1838],[-62.6126,17.1892],[-62.5786,17.1454],[-62.537,17.1384]]]},"properties":{"iso":"KN","n":"Saint James Windward","g":"KN|KNA-5103"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.5786,17.1454],[-62.6126,17.1892],[-62.6264,17.1406],[-62.5786,17.1454]]]},"properties":{"iso":"KN","n":"Saint Thomas Lowland","g":"KN|KNA-5110"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.8566,17.3804],[-62.8076,17.3668],[-62.8224,17.4102],[-62.8566,17.3804]]]},"properties":{"iso":"KN","n":"Saint Paul Capisterre","g":"KN|KNA-5107"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.8566,17.3804],[-62.8316,17.3302],[-62.8076,17.3668],[-62.8566,17.3804]]]},"properties":{"iso":"KN","n":"Saint Anne Sandy Point","g":"KN|KNA-5100"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.8316,17.3302],[-62.7716,17.298],[-62.7544,17.331],[-62.7876,17.3498],[-62.8076,17.3668],[-62.8316,17.3302]]]},"properties":{"iso":"KN","n":"Saint Thomas Middle Island","g":"KN|KNA-5111"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.7716,17.298],[-62.7238,17.2916],[-62.7344,17.3188],[-62.7382,17.3304],[-62.7454,17.331],[-62.7544,17.331],[-62.7716,17.298]]]},"properties":{"iso":"KN","n":"Trinity Palmetto Point","g":"KN|KNA-5112"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.7238,17.2916],[-62.6812,17.2994],[-62.7344,17.3188],[-62.7238,17.2916]]]},"properties":{"iso":"KN","n":"Saint George Basseterre","g":"KN|KNA-5101"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.7344,17.3188],[-62.6812,17.2994],[-62.7036,17.3416],[-62.7382,17.3304],[-62.7344,17.3188]]]},"properties":{"iso":"KN","n":"Saint Peter Basseterre","g":"KN|KNA-5109"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.7382,17.3304],[-62.7036,17.3416],[-62.7306,17.3646],[-62.7454,17.331],[-62.7382,17.3304]]]},"properties":{"iso":"KN","n":"Saint Mary Cayon","g":"KN|KNA-5106"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.7544,17.331],[-62.7454,17.331],[-62.7306,17.3646],[-62.7694,17.387],[-62.7876,17.3498],[-62.7544,17.331]]]},"properties":{"iso":"KN","n":"Christ Church Nichola Town","g":"KN|KNA-5099"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-62.8076,17.3668],[-62.7876,17.3498],[-62.7694,17.387],[-62.8224,17.4102],[-62.8076,17.3668]]]},"properties":{"iso":"KN","n":"Saint John Capisterre","g":"KN|KNA-5104"}}
+]}

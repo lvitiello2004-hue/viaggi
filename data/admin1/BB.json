@@ -1,0 +1,13 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-59.5458,13.2438],[-59.581,13.2098],[-59.5542,13.18],[-59.5402,13.1826],[-59.518,13.2176],[-59.5458,13.2438]]]},"properties":{"iso":"BB","n":"Saint Joseph","g":"BB|BRB-1994"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-59.5458,13.2438],[-59.569,13.2896],[-59.606,13.242],[-59.601,13.2164],[-59.581,13.2098],[-59.5458,13.2438]]]},"properties":{"iso":"BB","n":"Saint Andrew","g":"BB|BRB-1990"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-59.569,13.2896],[-59.576,13.3044],[-59.653,13.2738],[-59.6508,13.2388],[-59.606,13.242],[-59.569,13.2896]]]},"properties":{"iso":"BB","n":"Saint Peter","g":"BB|BRB-1997"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-59.576,13.3044],[-59.631,13.338],[-59.653,13.2738],[-59.576,13.3044]]]},"properties":{"iso":"BB","n":"Saint Lucy","g":"BB|BRB-1995"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-59.606,13.242],[-59.6508,13.2388],[-59.6406,13.1416],[-59.611,13.1502],[-59.601,13.2164],[-59.606,13.242]]]},"properties":{"iso":"BB","n":"Saint James","g":"BB|BRB-1992"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-59.6406,13.1416],[-59.6002,13.0842],[-59.5704,13.1082],[-59.5872,13.1614],[-59.611,13.1502],[-59.6406,13.1416]]]},"properties":{"iso":"BB","n":"Saint Michael","g":"BB|BRB-1996"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-59.6002,13.0842],[-59.5362,13.0512],[-59.4758,13.0864],[-59.5132,13.1294],[-59.5704,13.1082],[-59.6002,13.0842]]]},"properties":{"iso":"BB","n":"Christ Church","g":"BB|BRB-1989"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-59.4758,13.0864],[-59.43,13.126],[-59.427,13.1604],[-59.4676,13.1866],[-59.5088,13.1458],[-59.5132,13.1294],[-59.4758,13.0864]]]},"properties":{"iso":"BB","n":"Saint Philip","g":"BB|BRB-1998"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-59.5402,13.1826],[-59.5088,13.1458],[-59.4676,13.1866],[-59.518,13.2176],[-59.5402,13.1826]]]},"properties":{"iso":"BB","n":"Saint John","g":"BB|BRB-1993"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-59.5542,13.18],[-59.5872,13.1614],[-59.5704,13.1082],[-59.5132,13.1294],[-59.5088,13.1458],[-59.5402,13.1826],[-59.5542,13.18]]]},"properties":{"iso":"BB","n":"Saint George","g":"BB|BRB-1991"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-59.581,13.2098],[-59.601,13.2164],[-59.611,13.1502],[-59.5872,13.1614],[-59.5542,13.18],[-59.581,13.2098]]]},"properties":{"iso":"BB","n":"Saint Thomas","g":"BB|BRB-1999"}}
+]}

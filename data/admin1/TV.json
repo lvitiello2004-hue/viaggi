@@ -1,0 +1,3 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[179.1912,-8.542],[179.2176,-8.5206],[179.2042,-8.519],[179.1912,-8.542]]]},"properties":{"iso":"TV","n":"Tuvalu","g":"TV|TUV+00?"}}
+]}

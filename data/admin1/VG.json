@@ -1,0 +1,3 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-64.6352,18.4056],[-64.5834,18.4164],[-64.5602,18.4542],[-64.6618,18.4404],[-64.6352,18.4056]]]},"properties":{"iso":"VG","n":"Isole Vergini britanniche","g":"VG|VGB+00?"}}
+]}

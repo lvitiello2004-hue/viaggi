@@ -1,0 +1,9 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.683,12.0254],[-61.6766,12.0846],[-61.6864,12.1108],[-61.751,12.11],[-61.7296,12.0158],[-61.683,12.0254]]]},"properties":{"iso":"GD","n":"Saint George","g":"GD|GRD-5072"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.683,12.0254],[-61.6246,12.069],[-61.6766,12.0846],[-61.683,12.0254]]]},"properties":{"iso":"GD","n":"Saint David","g":"GD|GRD-5071"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.6766,12.0846],[-61.6246,12.069],[-61.6032,12.1766],[-61.656,12.1792],[-61.6626,12.1586],[-61.6864,12.1108],[-61.6766,12.0846]]]},"properties":{"iso":"GD","n":"Saint Andrew","g":"GD|GRD-5070"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.6032,12.1766],[-61.6276,12.2368],[-61.6822,12.2234],[-61.656,12.1792],[-61.6032,12.1766]]]},"properties":{"iso":"GD","n":"Saint Patrick","g":"GD|GRD-5075"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.656,12.1792],[-61.6822,12.2234],[-61.7152,12.184],[-61.6626,12.1586],[-61.656,12.1792]]]},"properties":{"iso":"GD","n":"Saint Mark","g":"GD|GRD-5074"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.6864,12.1108],[-61.6626,12.1586],[-61.7152,12.184],[-61.751,12.11],[-61.6864,12.1108]]]},"properties":{"iso":"GD","n":"Saint John","g":"GD|GRD-5073"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.428,12.4546],[-61.4216,12.5134],[-61.4434,12.5166],[-61.4672,12.4756],[-61.428,12.4546]]]},"properties":{"iso":"GD","n":"Carriacou e Petite Martinique","g":"GD|GRD-5069"}}
+]}

@@ -1,0 +1,13 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-157.9346,-21.8776],[-157.9528,-21.9324],[-157.8898,-21.9152],[-157.9346,-21.8776]]]},"properties":{"iso":"CK","n":"Mangaia","g":"CK|COK-4952"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-157.708,-19.7672],[-157.7396,-19.8184],[-157.7082,-19.8412],[-157.708,-19.7672]]]},"properties":{"iso":"CK","n":"Mitiaro","g":"CK|COK-4954"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-157.9408,-8.9808],[-157.9408,-8.9746],[-158.0028,-8.9468],[-157.9786,-8.976],[-157.9408,-8.9808]]]},"properties":{"iso":"CK","n":"Penrhyn","g":"CK|COK-4962"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-159.7978,-21.1862],[-159.8314,-21.1956],[-159.833,-21.2446],[-159.7432,-21.2544],[-159.7428,-21.2016],[-159.7978,-21.1862]]]},"properties":{"iso":"CK","n":"Rarotonga","g":"CK|COK-4953"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-157.3128,-20.1552],[-157.349,-20.1434],[-157.3404,-20.1758],[-157.3128,-20.1552]]]},"properties":{"iso":"CK","n":"Mauke","g":"CK|COK-4955"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-158.0784,-19.9942],[-158.1204,-19.9728],[-158.1152,-20.0158],[-158.0784,-19.9942]]]},"properties":{"iso":"CK","n":"Atiu","g":"CK|COK-4950"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-158.9252,-19.2692],[-158.938,-19.257],[-158.9456,-19.2422],[-158.9556,-19.2452],[-158.9502,-19.2544],[-158.9374,-19.2642],[-158.9252,-19.2692]]]},"properties":{"iso":"CK","n":"Aitutaki","g":"CK|COK-4951"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-165.8246,-10.8818],[-165.814,-10.889],[-165.8118,-10.8802],[-165.8246,-10.8818]]]},"properties":{"iso":"CK","n":"Pukapuka","g":"CK|COK-4959"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-160.9862,-10.382],[-160.938,-10.4228],[-160.98,-10.381],[-160.9862,-10.382]]]},"properties":{"iso":"CK","n":"Manihiki","g":"CK|COK-4961"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-161.088,-10.035],[-161.0872,-10.0446],[-161.0756,-10.0364],[-161.088,-10.035]]]},"properties":{"iso":"CK","n":"Rakahanga","g":"CK|COK-4960"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-159.7852,-18.8308],[-159.8024,-18.8658],[-159.7764,-18.8782],[-159.7852,-18.8308]]]},"properties":{"iso":"CK","n":"Palmerston","g":"CK|COK-4956"}}
+]}

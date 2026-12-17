@@ -1,0 +1,16 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.9312,-0.4934],[166.939,-0.5042],[166.9388,-0.4904],[166.9312,-0.4934]]]},"properties":{"iso":"NR","n":"Anetan","g":"NR|NRU-4978"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.9312,-0.4934],[166.9252,-0.4956],[166.938,-0.5106],[166.939,-0.5042],[166.9312,-0.4934]]]},"properties":{"iso":"NR","n":"Ewa","g":"NR|NRU-4977"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.9252,-0.4956],[166.918,-0.4984],[166.9372,-0.5166],[166.938,-0.5106],[166.9252,-0.4956]]]},"properties":{"iso":"NR","n":"Baiti","g":"NR|NRU-4976"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.918,-0.4984],[166.9134,-0.5002],[166.9368,-0.5202],[166.9372,-0.5166],[166.918,-0.4984]]]},"properties":{"iso":"NR","n":"Uaboe","g":"NR|NRU-4975"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.9134,-0.5002],[166.9104,-0.5122],[166.9204,-0.5206],[166.9362,-0.5252],[166.9368,-0.5202],[166.9134,-0.5002]]]},"properties":{"iso":"NR","n":"Nibok","g":"NR|NRU-4974"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.9104,-0.5122],[166.907,-0.5248],[166.9168,-0.5242],[166.9204,-0.5206],[166.9104,-0.5122]]]},"properties":{"iso":"NR","n":"Denigomodu","g":"NR|NRU-4973"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.907,-0.5248],[166.912,-0.537],[166.918,-0.535],[166.9168,-0.5242],[166.907,-0.5248]]]},"properties":{"iso":"NR","n":"Aiwo","g":"NR|NRU-4972"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.912,-0.537],[166.9164,-0.5476],[166.92,-0.5388],[166.918,-0.535],[166.912,-0.537]]]},"properties":{"iso":"NR","n":"Boe","g":"NR|NRU-4971"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.9164,-0.5476],[166.9326,-0.5506],[166.9252,-0.5344],[166.92,-0.5388],[166.9164,-0.5476]]]},"properties":{"iso":"NR","n":"Yaren","g":"NR|NRU-4983"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.9326,-0.5506],[166.9532,-0.5334],[166.9354,-0.5298],[166.9252,-0.5344],[166.9326,-0.5506]]]},"properties":{"iso":"NR","n":"Meneng","g":"NR|NRU-4982"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.938,-0.5106],[166.9372,-0.5166],[166.9368,-0.5202],[166.9362,-0.5252],[166.9354,-0.5298],[166.9532,-0.5334],[166.9574,-0.5114],[166.939,-0.5042],[166.938,-0.5106]]]},"properties":{"iso":"NR","n":"Anibare","g":"NR|NRU-4981"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.9574,-0.5114],[166.9556,-0.498],[166.939,-0.5042],[166.9574,-0.5114]]]},"properties":{"iso":"NR","n":"Ijuw","g":"NR|NRU-4980"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.939,-0.5042],[166.9556,-0.498],[166.9388,-0.4904],[166.939,-0.5042]]]},"properties":{"iso":"NR","n":"Anabar","g":"NR|NRU-4979"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.9204,-0.5206],[166.9168,-0.5242],[166.918,-0.535],[166.92,-0.5388],[166.9252,-0.5344],[166.9354,-0.5298],[166.9362,-0.5252],[166.9204,-0.5206]]]},"properties":{"iso":"NR","n":"Buada","g":"NR|NRU-4970"}}
+]}

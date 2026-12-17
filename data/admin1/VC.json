@@ -1,0 +1,8 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.194,13.0368],[-61.2492,13.0164],[-61.2264,12.9932],[-61.194,13.0368]]]},"properties":{"iso":"VC","n":"parrocchia delle Grenadine","g":"VC|VCT-5064"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.238,13.1634],[-61.1928,13.2166],[-61.1988,13.2392],[-61.2714,13.1866],[-61.238,13.1634]]]},"properties":{"iso":"VC","n":"Saint Andrew","g":"VC|VCT-5065"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.238,13.1634],[-61.1852,13.1326],[-61.1356,13.1978],[-61.1928,13.2166],[-61.238,13.1634]]]},"properties":{"iso":"VC","n":"Saint George","g":"VC|VCT-5067"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.1928,13.2166],[-61.1356,13.1978],[-61.124,13.3082],[-61.144,13.374],[-61.1712,13.38],[-61.1706,13.2924],[-61.1878,13.2628],[-61.1988,13.2392],[-61.1928,13.2166]]]},"properties":{"iso":"VC","n":"Charlotte","g":"VC|VCT-5063"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.1712,13.38],[-61.212,13.3688],[-61.2684,13.266],[-61.1878,13.2628],[-61.1706,13.2924],[-61.1712,13.38]]]},"properties":{"iso":"VC","n":"Saint David","g":"VC|VCT-5066"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-61.1988,13.2392],[-61.1878,13.2628],[-61.2684,13.266],[-61.2714,13.1866],[-61.1988,13.2392]]]},"properties":{"iso":"VC","n":"Saint Patrick","g":"VC|VCT-5068"}}
+]}

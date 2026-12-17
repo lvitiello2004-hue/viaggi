@@ -1,0 +1,3 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-128.3302,-24.3244],[-128.3502,-24.3412],[-128.3206,-24.4006],[-128.2902,-24.3984],[-128.3036,-24.3346],[-128.3302,-24.3244]]]},"properties":{"iso":"PN","n":"Isole Pitcairn","g":"PN|PCN+00?"}}
+]}

@@ -1,0 +1,5 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-178.1266,-14.3132],[-178.1308,-14.2556],[-178.1858,-14.2482],[-178.1566,-14.3052],[-178.1266,-14.3132]]]},"properties":{"iso":"WF","n":"Sigave","g":"WF|WLF-4995"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-178.1266,-14.3132],[-178.1082,-14.279],[-178.1308,-14.2556],[-178.1266,-14.3132]]]},"properties":{"iso":"WF","n":"Alo","g":"WF|WLF-4997"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-176.1554,-13.209],[-176.1996,-13.2906],[-176.1828,-13.3392],[-176.1256,-13.264],[-176.1554,-13.209]]]},"properties":{"iso":"WF","n":"Uvea","g":"WF|WLF-4996"}}
+]}

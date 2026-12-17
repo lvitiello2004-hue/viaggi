@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>I miei viaggi</title>
+<meta name="theme-color" content="#0e1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Viaggi">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+
+<header id="top">
+  <form id="searchForm" autocomplete="off">
+    <button type="submit" id="searchBtn" aria-label="Cerca">
+      <svg viewBox="0 0 24 24" width="22" height="22"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
+    <input id="q" type="search" placeholder="Cerca stato, regione, città o luogo" enterkeyhint="search">
+    <button type="button" id="clearBtn" aria-label="Cancella" hidden>&times;</button>
+  </form>
+  <button id="menuBtn" aria-label="Menu">
+    <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+  </button>
+</header>
+
+<!-- Pannello inferiore: risultati, scheda luogo, scelta trip -->
+<section id="sheet" hidden>
+  <div class="grab"></div>
+  <div id="sheetBody"></div>
+</section>
+
+<!-- Schermata a tutto schermo: editor / visualizzazione trip / menu -->
+<section id="page" hidden>
+  <div id="pageBody"></div>
+</section>
+
+<div id="lightbox" hidden><img alt=""><button aria-label="Chiudi">&times;</button></div>
+<div id="toast" hidden></div>
+<div id="dialog" hidden><div class="box"><p id="dlgText"></p><div class="row"><button id="dlgNo" class="ghost">Annulla</button><button id="dlgYes" class="danger">Elimina</button></div></div></div>
+
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<script src="db.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

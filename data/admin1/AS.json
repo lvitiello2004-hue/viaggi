@@ -1,0 +1,7 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-170.6926,-14.3148],[-170.7216,-14.2892],[-170.7886,-14.2946],[-170.8312,-14.3194],[-170.7554,-14.3672],[-170.6926,-14.3148]]]},"properties":{"iso":"AS","n":"Occidentale","g":"AS|ASM-5002"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-170.6926,-14.3148],[-170.62,-14.2546],[-170.6984,-14.2606],[-170.7216,-14.2892],[-170.6926,-14.3148]]]},"properties":{"iso":"AS","n":"Regione orientale","g":"AS|ASM-4998"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-169.4638,-14.2232],[-169.5426,-14.2368],[-169.5228,-14.271],[-169.4472,-14.2556],[-169.4638,-14.2232]]]},"properties":{"iso":"AS","n":"Manu","g":"AS|ASM-4999"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-168.1616,-14.5328],[-168.1604,-14.521],[-168.173,-14.5236],[-168.1616,-14.5328]]]},"properties":{"iso":"AS","n":"Atollo Rose","g":"AS|ASM-5000"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-171.0728,-11.0526],[-171.0856,-11.0514],[-171.0816,-11.066],[-171.0734,-11.0622],[-171.0728,-11.0526]]]},"properties":{"iso":"AS","n":"Isola Swains","g":"AS|ASM-5001"}}
+]}

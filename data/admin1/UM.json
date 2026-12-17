@@ -1,0 +1,10 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-169.5324,16.733],[-169.5476,16.7274],[-169.5416,16.722],[-169.5324,16.733]]]},"properties":{"iso":"UM","n":"Atollo Johnston","g":"UM|UMI-5174"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-160.03,-0.3762],[-160.0248,-0.3888],[-160.0124,-0.382],[-160.009,-0.3724],[-160.03,-0.3762]]]},"properties":{"iso":"UM","n":"isola Jarvis","g":"UM|UMI-5173"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-176.4858,0.1966],[-176.4794,0.1904],[-176.4768,0.1974],[-176.4858,0.1966]]]},"properties":{"iso":"UM","n":"isola Baker","g":"UM|UMI-5171"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-176.6362,0.7902],[-176.636,0.8034],[-176.6404,0.802],[-176.6362,0.7902]]]},"properties":{"iso":"UM","n":"isola Howland","g":"UM|UMI-5172"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[166.6194,19.2816],[166.6442,19.2756],[166.6382,19.2864],[166.6194,19.2816]]]},"properties":{"iso":"UM","n":"isola di Wake","g":"UM|UMI-5179"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-177.3576,28.2144],[-177.378,28.2128],[-177.3722,28.2024],[-177.3576,28.2144]]]},"properties":{"iso":"UM","n":"Atollo di Midway","g":"UM|UMI-5176"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-75.0244,18.4172],[-75.0178,18.3966],[-75.0032,18.3978],[-75.007,18.4152],[-75.0244,18.4172]]]},"properties":{"iso":"UM","n":"isola Navassa","g":"UM|UMI-5177"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-162.0608,5.8872],[-162.0874,5.8838],[-162.0912,5.8716],[-162.0612,5.8734],[-162.0608,5.8872]]]},"properties":{"iso":"UM","n":"Palmyra","g":"UM|UMI-5178"}}
+]}

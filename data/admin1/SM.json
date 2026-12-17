@@ -1,0 +1,11 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[12.4908,43.965],[12.4272,43.9694],[12.448,43.9546],[12.4908,43.965]]]},"properties":{"iso":"SM","n":"Serravalle","g":"SM|SMR-4886"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[12.448,43.9546],[12.4572,43.9334],[12.4916,43.9492],[12.4908,43.965],[12.448,43.9546]]]},"properties":{"iso":"SM","n":"Domagnano","g":"SM|SMR-4887"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[12.4916,43.9492],[12.4572,43.9334],[12.4646,43.9244],[12.468,43.9226],[12.478,43.9232],[12.483,43.9292],[12.4916,43.9492]]]},"properties":{"iso":"SM","n":"Faetano","g":"SM|SMR-4888"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[12.468,43.9226],[12.4644,43.9],[12.478,43.9232],[12.468,43.9226]]]},"properties":{"iso":"SM","n":"Montegiardino","g":"SM|SMR-4889"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[12.4646,43.9244],[12.441,43.9144],[12.4352,43.904],[12.4412,43.8932],[12.4644,43.9],[12.468,43.9226],[12.4646,43.9244]]]},"properties":{"iso":"SM","n":"Fiorentino","g":"SM|SMR-4890"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[12.4212,43.8952],[12.4412,43.8932],[12.4352,43.904],[12.39,43.918],[12.4212,43.8952]]]},"properties":{"iso":"SM","n":"Chiesanuova","g":"SM|SMR-4891"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[12.39,43.918],[12.4352,43.904],[12.441,43.9144],[12.4182,43.9406],[12.3856,43.9246],[12.39,43.918]]]},"properties":{"iso":"SM","n":"San Marino","g":"SM|SMR-4884"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[12.3856,43.9246],[12.4182,43.9406],[12.4166,43.9636],[12.3856,43.9246]]]},"properties":{"iso":"SM","n":"Acquaviva","g":"SM|SMR-4885"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[12.4272,43.9694],[12.4166,43.9636],[12.4182,43.9406],[12.441,43.9144],[12.4646,43.9244],[12.4572,43.9334],[12.448,43.9546],[12.4272,43.9694]]]},"properties":{"iso":"SM","n":"Borgo Maggiore","g":"SM|SMR-4883"}}
+]}

@@ -1,0 +1,3 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[167.9842,-29.0178],[167.9266,-28.9974],[167.9264,-29.0664],[167.985,-29.0592],[167.9842,-29.0178]]]},"properties":{"iso":"NF","n":"Isola Norfolk","g":"NF|NFK+00?"}}
+]}

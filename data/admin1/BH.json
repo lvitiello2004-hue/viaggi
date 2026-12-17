@@ -1,0 +1,7 @@
+{"type":"FeatureCollection", "features": [
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[50.504,26.242],[50.5516,26.1942],[50.5866,26.2424],[50.504,26.242]]]},"properties":{"iso":"BH","n":"Governatorato della Capitale","g":"BH|BHR-4929"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[50.504,26.242],[50.4612,26.2252],[50.453,26.1496],[50.4908,26.048],[50.539,26.0562],[50.5244,26.129],[50.51,26.1778],[50.5516,26.1942],[50.504,26.242]]]},"properties":{"iso":"BH","n":"Governatorato Settentrionale","g":"BH|BHR-4927"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[50.4908,26.048],[50.4604,25.9852],[50.5472,25.853],[50.6036,25.8546],[50.6184,25.9648],[50.6162,26.096],[50.5814,26.1222],[50.5244,26.129],[50.539,26.0562],[50.4908,26.048]]]},"properties":{"iso":"BH","n":"Governatorato Meridionale","g":"BH|BHR-4926"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[50.5244,26.129],[50.5814,26.1222],[50.6162,26.096],[50.6356,26.1344],[50.5516,26.1942],[50.51,26.1778],[50.5244,26.129]]]},"properties":{"iso":"BH","n":"Governatorato Centrale","g":"BH|BHR-4928"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[50.6016,26.2788],[50.6124,26.2412],[50.6478,26.2392],[50.6554,26.2768],[50.6016,26.2788]]]},"properties":{"iso":"BH","n":"Muharraq","g":"BH|BHR-4930"}}
+]}
