@@ -1,0 +1,9 @@
+{
+  // Server intermedio per i prezzi (server/worker.js): Cloudflare lo ripubblica da solo a ogni modifica su main.
+  // Le chiavi si inseriscono nel pannello di Cloudflare, mai in questo file.
+  "name": "viaggi",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "keep_vars": true
+}

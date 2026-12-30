@@ -70,7 +70,7 @@ async function nominatim(params) {
   if (wait > 0) await new Promise(r => setTimeout(r, wait));
   lastQ = Date.now();
   const u = new URL('https://nominatim.openstreetmap.org/search');
-  const p = { format: 'jsonv2', addressdetails: 1, polygon_geojson: 1, polygon_threshold: 0.001, 'accept-language': 'it', limit: 8, ...params };
+  const p = { format: 'jsonv2', addressdetails: 1, polygon_geojson: 1, polygon_threshold: 0.001, namedetails: 1, 'accept-language': 'it', limit: 8, ...params };
   for (const k in p) u.searchParams.set(k, p[k]);
   const r = await fetch(u);
   if (!r.ok) throw new Error('ricerca non riuscita (' + r.status + ')');
@@ -83,6 +83,9 @@ function placeFrom(r) {
     label: r.display_name,
     type: r.addresstype || r.type,
     cc: (r.address?.country_code || '').toUpperCase(),
+    en: (r.namedetails?.['name:en'] || r.namedetails?.name || r.name || '').replace(/^(greater|city of) /i, ''), // "Greater London", "City of Edinburgh"
+    city: r.address?.city || r.address?.town || r.address?.village || r.address?.municipality || '',
+    country: r.address?.country || '',
     center: [+r.lon, +r.lat],
     bbox: r.boundingbox ? [+r.boundingbox[2], +r.boundingbox[0], +r.boundingbox[3], +r.boundingbox[1]] : null,
     geom: areaGeom(r),
@@ -155,6 +158,13 @@ map.on('load', () => {
   map.addLayer({ id: 'stops-dot', type: 'circle', source: 'stopPts', paint: { 'circle-color': '#3ddc84', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 4, 8, 6], 'circle-stroke-color': '#06210f', 'circle-stroke-width': 1.5, 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 9, 1, 12, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 9, 1, 12, 0] } });
   map.addLayer({ id: 'stops-label', type: 'symbol', source: 'stopPts', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 2, 12, 10, 15], 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-allow-overlap': false }, paint: { 'text-color': '#7dffb5', 'text-halo-color': '#06140c', 'text-halo-width': 1.8 } });
 
+  // città di residenza, in rosso e sopra le tappe: resta rossa anche se lì ci sono dei trip
+  map.addSource('home', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'home-fill', type: 'fill', source: 'home', filter: ['==', ['get', 'k'], 'area'], paint: { 'fill-color': '#ff4d4f', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, .33, 14, .1] } }, firstSym);
+  map.addLayer({ id: 'home-line', type: 'line', source: 'home', filter: ['==', ['get', 'k'], 'area'], paint: { 'line-color': '#ff4d4f', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1, 12, 2.5] } }, firstSym);
+  map.addLayer({ id: 'home-dot', type: 'circle', source: 'home', filter: ['==', ['get', 'k'], 'pt'], paint: { 'circle-color': '#ff4d4f', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 4, 8, 6], 'circle-stroke-color': '#2a0607', 'circle-stroke-width': 1.5, 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 9, 1, 12, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 9, 1, 12, 0] } });
+  map.addLayer({ id: 'home-label', type: 'symbol', source: 'home', filter: ['==', ['get', 'k'], 'pt'], layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 2, 12, 10, 15], 'text-offset': [0, 1.1], 'text-anchor': 'top' }, paint: { 'text-color': '#ff9a9b', 'text-halo-color': '#1a0506', 'text-halo-width': 1.8 } });
+
   // migliori ristoranti (stelline gialle) e miglior albergo (puntino arancione): solo a zoom da quartiere
   map.addImage('best-star', starImage(), { pixelRatio: 2 });
   map.addSource('pois', { type: 'geojson', data: EMPTY });
@@ -165,7 +175,7 @@ map.on('load', () => {
     map.on('mouseleave', id, () => map.getCanvas().style.cursor = '');
   }
   mapReady = true;
-  renderMapTrips();
+  renderMapTrips(); renderHome();
 });
 
 function starImage() {
@@ -211,6 +221,12 @@ function renderMapTrips() {
   map.getSource('stops').setData({ type: 'FeatureCollection', features: polys });
   map.getSource('pois').setData({ type: 'FeatureCollection', features: bestPois() });
   map.getSource('stopPts').setData({ type: 'FeatureCollection', features: pts });
+}
+
+function renderHome() {
+  if (!mapReady) return;
+  const h = home(), of = (k, geometry) => ({ type: 'Feature', geometry, properties: { k, name: h.name } });
+  map.getSource('home').setData(h ? { type: 'FeatureCollection', features: [of('area', h.geom), of('pt', { type: 'Point', coordinates: h.center })] } : EMPTY);
 }
 
 // per ogni tappa (tutti i trip insieme): 5 ristoranti e 1 albergo col totale più alto, solo se "ci ritornerei?" > 0;
@@ -290,14 +306,17 @@ function clearSelection() {
 }
 function tripsAtPlace(p) { return trips.filter(t => t.place.key === p.key || t.stops.some(s => s.key === p.key)); }
 function tripItem(t) {
-  return `<button class="tripItem" data-trip="${esc(t.id)}"><span><b>${esc(t.title)}</b><small>${esc(fmtRange(t.start, t.end))} · ${t.stops.length} ${t.stops.length === 1 ? 'tappa' : 'tappe'}</small></span><span class="dot"></span></button>`;
+  const info = [t.plan ? `Budget ${eur(PLAN.budget(t.plan).total)}` : '', t.stops.length || !t.plan ? `${t.stops.length} ${t.stops.length === 1 ? 'tappa' : 'tappe'}` : ''].filter(Boolean).join(' · ');
+  return `<button class="tripItem" data-trip="${esc(t.id)}"><span><b>${esc(t.title)}</b><small>${esc(fmtRange(t.start, t.end))} · ${esc(info)}</small></span><span class="dot${t.plan && !t.stops.length ? ' plan' : ''}"></span></button>`;
 }
 function renderPlaceSheet() {
   const p = selected, here = tripsAtPlace(p);
   openSheet(`<h2>${esc(p.name)}</h2><p class="sub">${esc(typeName(p.type, p.cc) || p.type || '')}${p.label ? ' · ' + esc(p.label) : ''}</p>
     <button class="btn wide" id="addTrip">+ Aggiungi trip</button>
+    <button class="btn plan wide" id="planTrip">Pianifica trip</button>
     ${here.length ? `<h3>I tuoi trip qui</h3>${here.map(tripItem).join('')}` : ''}`);
   $('#addTrip').onclick = () => openEditor(null, p);
+  $('#planTrip').onclick = () => startPlan(p);
   $('#sheetBody').onclick = ev => { const b = ev.target.closest('[data-trip]'); if (b) openViewer(b.dataset.trip); };
 }
 function openTripsFor(ids, name) {
@@ -311,7 +330,7 @@ function openTripsFor(ids, name) {
 // ---------- pannelli ----------
 function openSheet(html) { $('#sheetBody').innerHTML = html; $('#sheetBody').onclick = null; $('#sheet').hidden = false; $('#sheet').scrollTop = 0; }
 function closeSheet() { $('#sheet').hidden = true; }
-function openPage(html) { $('#pageBody').onclick = null; $('#pageBody').innerHTML = html; $('#page').hidden = false; $('#page').scrollTop = 0; }
+function openPage(html) { $('#pageBody').onclick = $('#pageBody').onchange = null; $('#pageBody').innerHTML = html; $('#page').hidden = false; $('#page').scrollTop = 0; }
 function closePage() { $('#page').hidden = true; $('#pageBody').innerHTML = ''; }
 
 // ---------- stelle (solo visualizzazione) ----------
@@ -687,10 +706,16 @@ function openViewer(id) {
     <div class="bar"><button class="iconBtn" id="vwClose">Chiudi</button><span class="t">${esc(t.title)}</span><button class="iconBtn" id="vwEdit">Modifica</button></div>
     <h2 style="margin-top:14px">${esc(t.title)}</h2>
     <p class="sub">${esc(fmtRange(t.start, t.end))} · ${esc(t.place.name)}</p>
+    ${t.plan ? planCardHTML(t) : ''}
     ${t.transports.length ? `<div class="card"><h4 class="cardH">Trasporti</h4>${t.transports.map(tr => `<div class="vrow"><span>${esc(tr.type || 'Trasporto')}<small>${esc(tr.note)}</small></span><span class="badge">${tr.score ? tr.score + '/5' : '–'}</span></div>`).join('')}</div>` : ''}
     ${t.stops.map(stop).join('') || '<p class="empty">Nessuna tappa. Tocca Modifica per aggiungerne.</p>'}
   `);
   fillPhotos($('#pageBody'));
+  if (t.plan) {
+    bindPie();
+    $('#planOpen').onclick = () => openPlanResult(t);
+    $('#planAgain').onclick = () => renderPlanForm(formFrom(t));
+  }
   $('#vwClose').onclick = closePage;
   $('#vwEdit').onclick = () => openEditor(t.id);
   $('#pageBody').onclick = e => {
@@ -710,11 +735,14 @@ function openMenu() {
   openPage(`
     <div class="bar"><button class="iconBtn" id="mnClose">Chiudi</button><span class="t">I miei trip</span><span style="width:44px"></span></div>
     ${list.map(tripItem).join('') || '<p class="empty" style="margin-top:16px">Ancora nessun trip. Cerca un luogo con la lente e tocca “Aggiungi trip”.</p>'}
+    <h3>Impostazioni</h3>
+    <button class="tripItem" id="mnPrefs"><span><b>Preferenze dell’Utente</b><small>${home() ? `Città di residenza: ${esc(home().name)}` : 'Città di residenza, valore del tempo, budget'}</small></span><span class="chev">›</span></button>
     <h3>Backup</h3>
     <p class="sub">Trip e foto sono salvati solo su questo dispositivo. Esporta un backup ogni tanto: se cancelli i dati del browser o cambi telefono, lo reimporti da qui.</p>
     <div class="row"><button class="ghost" id="exp">Esporta backup</button><label class="ghost" style="display:inline-grid;place-items:center;border-radius:14px;min-height:46px;padding:0 18px;font-weight:600;cursor:pointer">Importa backup<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
   `);
   $('#mnClose').onclick = closePage;
+  $('#mnPrefs').onclick = () => openPrefs(openMenu);
   $('#exp').onclick = exportBackup;
   $('#imp').onchange = e => importBackup(e.target.files[0]);
   $('#pageBody').onclick = e => {
@@ -732,7 +760,7 @@ const blobToDataURL = b => new Promise(r => { const f = new FileReader(); f.onlo
 async function exportBackup() {
   toast('Preparo il backup…');
   const photos = await DB.allPhotos();
-  const data = { app: 'viaggi', version: 1, exported: new Date().toISOString(), trips: await DB.allTrips(), photos: [] };
+  const data = { app: 'viaggi', version: 1, exported: new Date().toISOString(), trips: await DB.allTrips(), photos: [], settings: { casa: home(), preferenze: conf.get('preferenze', {}) } };
   for (const p of photos) data.photos.push({ id: p.id, data: await blobToDataURL(p.blob) });
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
   const now = new Date(), stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -747,8 +775,374 @@ async function importBackup(file) {
     if (data.app !== 'viaggi' || !Array.isArray(data.trips)) throw new Error();
     for (const p of data.photos || []) { const blob = await (await fetch(p.data)).blob(); await DB.putPhoto({ id: p.id, blob }); }
     for (const t of data.trips) await DB.putTrip(t);
+    for (const k of ['casa', 'preferenze']) if (data.settings?.[k]) conf.set(k, data.settings[k]);
+    renderHome();
     await loadTrips(); openMenu(); toast(`Importati ${data.trips.length} trip`);
   } catch { toast('Questo file non è un backup valido'); }
+}
+
+// ---------- impostazioni (solo su questo dispositivo) ----------
+const conf = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('viaggi.' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('viaggi.' + k, JSON.stringify(v)); return true; } catch { toast('Il browser non permette di salvare dati'); return false; } },
+};
+const prefs = () => ({ ...PLAN.DEFAULTS, ...conf.get('preferenze', {}) });
+const home = () => conf.get('casa', null);
+const server = () => conf.get('server', { url: '', code: '' });
+const eur = v => new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0, useGrouping: 'always' }).format(v) + '\u00a0€';
+const dec = (v, n = 1) => new Intl.NumberFormat('it-IT', { maximumFractionDigits: n }).format(v);
+const safeLink = u => /^https:\/\//i.test(u || '') ? u : '';
+const linkHTML = (u, text) => safeLink(u) ? `<a class="ext" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : '';
+
+// voli, treni e alloggi si cercano per città: da un luogo qualsiasi si risale alla sua città
+const CITY = ['city', 'town', 'village', 'municipality', 'hamlet'];
+async function cityOf(p) {
+  if (CITY.includes(p.type)) return p;
+  // un'isola è una meta a sé (Santorini, Tenerife); non gli isolotti di una città (Murano) né quelle troppo grandi (Sicilia)
+  const size = POI.km2(mainBbox(p.geom)), itself = size < 13000 ? { ...p, wide: true } : null;
+  if (itself && size > 4 && ['island', 'archipelago'].includes(p.type)) return itself;
+  let res;
+  if (p.city) res = await nominatim({ q: [p.city, p.country].filter(Boolean).join(', '), limit: 5 });
+  else { // "Lussemburgo" stato, "Salerno" provincia, "Dubai" emirato: vale la città con lo stesso nome, se c'è
+    const b = p.bbox;
+    res = (await nominatim({ q: p.name, featureType: 'city', limit: 5, ...(b && { viewbox: `${b[0]},${b[3]},${b[2]},${b[1]}`, bounded: 1 }) })).filter(r => PLAN.fold(r.name) === PLAN.fold(p.name));
+  }
+  // Tokyo è una prefettura, ma OpenStreetMap la dà lo stesso come città
+  return res.map(placeFrom).find(x => (CITY.includes(x.type) || x.key === p.key) && x.cc === p.cc) || (p.type === 'country' ? itself : null); // Malta, San Marino
+}
+const slimCity = c => ({ key: c.key, name: c.name, en: c.en || c.name, cc: c.cc, country: c.country, type: c.type, center: c.center, bbox: mainBbox(c.geom) || c.bbox, wide: !!c.wide });
+
+// ricerca della città di residenza: la stessa nelle Preferenze e prima del primo viaggio
+const homeSearchHTML = () => `<div class="stopSearch"><input class="in" id="homeQ" placeholder="Cerca la tua città" aria-label="Cerca la tua città" enterkeyhint="search"><button type="button" class="ghost" id="homeGo">Cerca</button></div><div id="homeRes"></div>`;
+function bindHomeSearch(done) {
+  const go = async () => {
+    const text = $('#homeQ').value.trim(), out = $('#homeRes'); if (!text) return;
+    out.innerHTML = '<div class="loading">Cerco…</div>';
+    try {
+      const res = await nominatim({ q: text, limit: 6 });
+      out.innerHTML = res.map((r, i) => `<button type="button" class="res" data-home="${i}"><b>${esc(r.name || r.display_name.split(',')[0])}</b><small>${esc(typeLabel(r))} · ${esc(r.display_name)}</small></button>`).join('') || '<p class="empty">Nessun risultato.</p>';
+      out.onclick = async e => {
+        const b = e.target.closest('[data-home]'); if (!b) return;
+        out.innerHTML = '<div class="loading">Un attimo…</div>';
+        const c = await cityOf(placeFrom(res[+b.dataset.home])).catch(() => null);
+        if (!c) { out.innerHTML = '<p class="empty">Serve una città: prova a cercarla col suo nome, senza via o quartiere.</p>'; return; }
+        if (!conf.set('casa', { ...slimCity(c), geom: c.geom })) return;
+        askPersist(); renderHome(); toast(`Città di residenza: ${c.name}`);
+        if (out.isConnected) done(); // nel frattempo la pagina può essere stata chiusa
+      };
+    } catch (err) { out.innerHTML = `<p class="empty">Ricerca non riuscita: ${esc(err.message)}</p>`; }
+  };
+  $('#homeGo').onclick = go;
+  $('#homeQ').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+}
+
+// ---------- Preferenze dell'Utente ----------
+const PREFS = [
+  ['Orari', 'Valori iniziali di ogni nuovo viaggio: quando pianifichi puoi cambiarli.', [
+    ['mode', 'Cosa conta di più', [[1, 'Partenza'], [2, 'Arrivo']]], ['timeDep', 'Non partire prima delle', 'time'], ['timeArr', 'Non arrivare dopo le', 'time'],
+    ['votEarly', 'Ogni ora di partenza anticipata', '€'], ['votLate', 'Ogni ora di arrivo in ritardo', '€']]],
+  ['Valore del tempo', 'Quanto vale per te un’ora, a persona. Più è alto, più l’app preferisce le soluzioni veloci.', [
+    ['votTravel', 'Un’ora in viaggio', '€'], ['votLayover', 'Un’ora di attesa a uno scalo', '€']]],
+  ['Aeroporto', 'A persona. In un’andata e ritorno si contano 4 tragitti da o per l’aeroporto e 2 attese.', [
+    ['aptCost', 'Costo di un tragitto', '€'], ['aptMin', 'Durata di un tragitto', 'min'], ['aptWait', 'Attesa prima del volo', 'min'], ['votApt', 'Un’ora di tragitto o attesa', '€']]],
+  ['Alloggio', 'Quanto pesa ogni cosa per una notte: sono costi usati solo per confrontare, non entrano nel budget.', [
+    ['hCentre', 'Ogni km dal centro', '€'], ['hTransit', 'Ogni km dai mezzi pubblici', '€'], ['hPoint', 'Ogni punto di voto sotto il 10', '€'], ['hLow', 'Ogni punto di voto sotto il 7', '€'],
+    ['hFree', 'Solo con cancellazione gratuita', [[true, 'Sì'], [false, 'No']]]]],
+  ['Budget', '', [['meal', 'Un pasto, se mancano i prezzi', '€'], ['extra', 'Imprevisti', '%']]],
+];
+function openPrefs(back) {
+  const p = prefs(), h = home(), sv = server();
+  const field = ([k, label, kind]) => `<div class="cat"><span id="lb-${k}">${esc(label)}</span>${Array.isArray(kind)
+    ? `<span class="seg" role="group" aria-labelledby="lb-${k}">${kind.map(([v, t]) => `<button type="button" class="${p[k] === v ? 'on' : ''}" aria-pressed="${p[k] === v}" data-pref="${k}" data-val='${JSON.stringify(v)}'>${t}</button>`).join('')}</span>`
+    : kind === 'time' ? `<input class="in short" type="time" data-pref="${k}" value="${esc(p[k])}" aria-labelledby="lb-${k}">`
+      : `<span class="unit"><input class="in short" inputmode="decimal" data-pref="${k}" value="${esc(num(p[k]))}" aria-labelledby="lb-${k}"><i>${kind}</i></span>`}</div>`;
+  openPage(`
+    <div class="bar"><button class="iconBtn" id="pfClose">Indietro</button><span class="t">Preferenze dell’Utente</span><span style="width:60px"></span></div>
+    <div class="card"><h4 class="cardH">Città di residenza</h4>
+      <p class="homeRow">${h ? `<span class="dot home"></span><b>${esc(h.name)}</b> <small>${esc(h.country)}</small>` : 'È il punto di partenza dei viaggi e compare in rosso sulla mappa.'}</p>
+      ${homeSearchHTML()}</div>
+    ${PREFS.map(([t, note, list]) => `<div class="card"><h4 class="cardH">${t}</h4>${note ? `<p class="sub">${esc(note)}</p>` : ''}${list.map(field).join('')}</div>`).join('')}
+    <button class="ghost wide" id="pfReset">Ripristina i valori iniziali</button>
+    <div class="card" id="srvCard"><h4 class="cardH">Collegamento ai prezzi</h4>
+      <p class="sub">Il server custodisce le chiavi dei servizi. Indirizzo e codice restano su questo dispositivo e non finiscono nel backup.</p>
+      <label class="f" for="srvUrl">Indirizzo del server</label><input class="in" id="srvUrl" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="viaggi.….workers.dev" value="${esc(sv.url)}">
+      <label class="f" for="srvCode">Codice d’accesso</label><input class="in" id="srvCode" type="password" autocomplete="off" value="${esc(sv.code)}">
+      <button class="ghost wide" id="srvTest" style="margin-top:12px">Prova il collegamento</button><div id="srvOut" aria-live="polite"></div></div>
+  `);
+  const again = () => { const y = $('#page').scrollTop; openPrefs(back); $('#page').scrollTop = y; };
+  $('#pfClose').onclick = back;
+  bindHomeSearch(again);
+  const save = (k, v) => conf.set('preferenze', { ...conf.get('preferenze', {}), [k]: v });
+  $('#pageBody').onclick = e => {
+    const b = e.target.closest('button[data-pref]');
+    if (b && save(b.dataset.pref, JSON.parse(b.dataset.val))) again();
+  };
+  $('#pageBody').onchange = e => {
+    const k = e.target.dataset.pref;
+    if (k) {
+      const time = e.target.type === 'time', v = time ? e.target.value : parseFloat(e.target.value.trim().replace(',', '.'));
+      if (time ? /^\d{2}:\d{2}$/.test(v) : v >= 0 && v < 1e5) { save(k, v); if (!time) e.target.value = num(v); }
+      else { e.target.value = time ? prefs()[k] : num(prefs()[k]); toast('Scrivi un numero da 0 in su'); }
+    } else if (e.target.id === 'srvUrl' || e.target.id === 'srvCode') conf.set('server', { url: $('#srvUrl').value.trim(), code: $('#srvCode').value.trim() });
+  };
+  $('#pfReset').onclick = async () => { if (await confirmDlg('Riportare tutte le preferenze ai valori iniziali? Città di residenza e server restano.', 'Ripristina')) { conf.set('preferenze', {}); again(); } };
+  $('#srvTest').onclick = async () => {
+    const out = $('#srvOut');
+    conf.set('server', { url: $('#srvUrl').value.trim(), code: $('#srvCode').value.trim() });
+    out.innerHTML = '<div class="loading">Provo…</div>';
+    try {
+      const s = await PLAN.client(server()).state();
+      const line = (name, x, ok) => `<p class="srv ${x?.ok ? 'ok' : 'no'}"><b>${name}</b> ${x?.ok ? ok(x) : x?.motivo === 'manca' ? 'manca la chiave nel server' : 'la chiave non è valida'}</p>`;
+      out.innerHTML = line('SerpApi', s.serpapi, x => `collegato${x.restano != null ? `, ${x.restano} ricerche rimaste questo mese` : ''}`) + line('Apify', s.apify, x => `collegato${x.usati != null ? `, usati ${dec(x.usati, 2)} $${x.massimo ? ` su ${dec(x.massimo, 2)} $` : ''} questo mese` : ''}`);
+    } catch (e) { out.innerHTML = `<p class="srv no">${esc(e.message)}.</p>`; }
+  };
+}
+
+// ---------- pianificazione: dati del viaggio ----------
+let pf = null;       // modulo in compilazione
+let planRun = 0;     // ricerca in corso: se si apre altro, quella vecchia non disegna più nulla
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const defaultWant = () => { const p = prefs(); return { mode: p.mode, time: p.mode === 1 ? p.timeDep : p.timeArr }; };
+async function startPlan(place) {
+  const b = $('#planTrip'); b.disabled = true; b.textContent = 'Un attimo…';
+  let city = null, err = false;
+  try { city = await cityOf(place); } catch { err = true; }
+  if (b.isConnected) { b.disabled = false; b.textContent = 'Pianifica trip'; }
+  if (selected !== place || !b.isConnected || $('#sheet').hidden) return; // nel frattempo si è passati ad altro
+  if (!city) { toast(err ? 'Ricerca non riuscita: riprova tra un attimo' : 'Per pianificare cerca una città, un’isola o un luogo preciso'); return; }
+  renderPlanForm({ tripId: null, to: slimCity(city), start: '', end: '', adults: 1, kids: [], rooms: 1, out: defaultWant(), back: defaultWant() });
+}
+// ricalcolo di un trip già salvato: stesse persone e preferenze, con le date attuali del trip
+const formFrom = t => ({ tripId: t.id, to: t.plan.to, start: t.start || t.plan.start, end: t.end || t.plan.end, adults: t.plan.adults, kids: [...t.plan.kids], rooms: t.plan.rooms, out: { ...t.plan.out }, back: { ...t.plan.back } });
+function renderPlanForm(state) {
+  if (state) pf = state;
+  planRun++; closeSheet();
+  const f = pf, h = home(), sv = server();
+  const step = (k, label, v, min, max) => `<div class="cat"><span>${label}</span><span class="stepper"><button type="button" data-step="${k}" data-by="-1" aria-label="${label}: togli" ${v <= min ? 'disabled' : ''}>−</button><b aria-live="polite">${v}</b><button type="button" data-step="${k}" data-by="1" aria-label="${label}: aggiungi" ${v >= max ? 'disabled' : ''}>+</button></span></div>`;
+  const want = (k, label) => `<div class="cat"><span>${label}: conta di più</span><span class="seg" role="group" aria-label="${label}: cosa conta di più">${[[1, 'Partenza'], [2, 'Arrivo']].map(([v, name]) => `<button type="button" class="${f[k].mode === v ? 'on' : ''}" aria-pressed="${f[k].mode === v}" data-want="${k}" data-val="${v}">${name}</button>`).join('')}</span></div>
+    <div class="cat"><span id="lw-${k}">${f[k].mode === 1 ? 'Non partire prima delle' : 'Non arrivare dopo le'}</span><input class="in short" type="time" data-wantt="${k}" value="${esc(f[k].time)}" aria-labelledby="lw-${k}"></div>`;
+  const y = $('#page').hidden ? 0 : $('#page').scrollTop, again = !!$('#planForm');
+  openPage(`
+    <div class="bar"><button class="iconBtn" id="plCancel">Annulla</button><span class="t">Pianifica trip</span><span style="width:60px"></span></div>
+    <div id="planForm">
+    ${h ? `<h2 class="route"><span class="dot home"></span>${esc(h.name)} <span class="arrow">→</span> <span class="dot plan"></span>${esc(f.to.name)}</h2>
+      <p class="sub">Si parte dalla città di residenza. <button type="button" class="linkBtn" id="plPrefs">Preferenze</button></p>`
+    : `<h2 class="route">${esc(f.to.name)}</h2><div class="card"><h4 class="cardH">Da dove parti?</h4><p class="sub">Indica la città in cui vivi: sarà il punto di partenza di tutti i viaggi e comparirà in rosso sulla mappa.</p>${homeSearchHTML()}</div>`}
+    <div class="two">
+      <div><label class="f" for="plStart">Partenza</label><input class="in" type="date" id="plStart" min="${today()}" value="${esc(f.start)}"></div>
+      <div><label class="f" for="plEnd">Ritorno</label><input class="in" type="date" id="plEnd" min="${esc(f.start || today())}" value="${esc(f.end)}"></div>
+    </div>
+    <div class="card"><h4 class="cardH">Chi parte</h4>
+      ${step('adults', 'Adulti (da 18 anni)', f.adults, 1, 9 - f.kids.length)}${step('kids', 'Bambini e ragazzi', f.kids.length, 0, 9 - f.adults)}
+      ${f.kids.length ? `<div class="ages">${f.kids.map((a, i) => `<label>Età ${i + 1}<input class="in short" inputmode="numeric" data-age="${i}" value="${a ?? ''}" placeholder="0–17"></label>`).join('')}</div>` : ''}
+      ${step('rooms', 'Camere', f.rooms, 1, f.adults)}</div>
+    <div class="card"><h4 class="cardH">Orari</h4>${want('out', 'Andata')}${want('back', 'Ritorno')}</div>
+    ${PLAN.serverUrl(sv.url) && sv.code ? '' : `<div class="card warn"><p>Per cercare i prezzi serve il collegamento al server: inserisci indirizzo e codice nelle Preferenze.</p><button type="button" class="ghost" id="plServer">Apri le Preferenze</button></div>`}
+    <button class="btn plan wide" id="plGo">Cerca le soluzioni</button>
+    <p class="note">Usa da 4 a 8 delle ricerche gratuite del mese su SerpApi (250). Rifare la stessa ricerca entro un giorno non ne consuma altre.</p>
+    </div>`);
+  if (again) $('#page').scrollTop = y;
+  $('#plCancel').onclick = () => { planRun++; closePage(); if (f.tripId) openViewer(f.tripId); else if (selected) renderPlaceSheet(); };
+  const toPrefs = () => openPrefs(() => renderPlanForm());
+  if (h) $('#plPrefs').onclick = toPrefs; else bindHomeSearch(() => renderPlanForm());
+  if ($('#plServer')) $('#plServer').onclick = toPrefs;
+  $('#plStart').onchange = e => { f.start = e.target.value; $('#plEnd').min = f.start || today(); };
+  $('#plEnd').onchange = e => { f.end = e.target.value; };
+  $('#pageBody').onclick = e => {
+    const b = e.target.closest('[data-step],[data-want]'); if (!b) return;
+    const by = +b.dataset.by, k = b.dataset.step, w = f[b.dataset.want], p = prefs();
+    if (w) { w.mode = +b.dataset.val; w.time = w.mode === 1 ? p.timeDep : p.timeArr; }
+    else if (k === 'kids') { if (by > 0) f.kids.push(null); else f.kids.pop(); } else f[k] += by;
+    f.rooms = Math.min(f.rooms, f.adults); // almeno un adulto per camera
+    renderPlanForm();
+  };
+  $('#pageBody').onchange = e => {
+    const d = e.target.dataset;
+    if (d.wantt && e.target.value) f[d.wantt].time = e.target.value;
+    else if (d.age) { const v = parseInt(e.target.value, 10); f.kids[+d.age] = v >= 0 && v <= 17 ? v : null; e.target.value = f.kids[+d.age] ?? ''; }
+  };
+  $('#plGo').onclick = () => {
+    if (!home()) { toast('Prima indica la tua città di residenza'); $('#homeQ').focus(); return; }
+    if (home().key === f.to.key) { toast('La destinazione è la tua città di residenza'); return; }
+    f.start = $('#plStart').value; f.end = $('#plEnd').value;
+    if (!f.start || !f.end) { toast('Indica le date di partenza e ritorno'); return; }
+    if (f.start < today()) { toast('La data di partenza è già passata'); return; }
+    if (f.end < f.start) { toast('Il ritorno è prima della partenza'); return; }
+    if (f.kids.some(a => a == null)) { toast('Indica l’età di bambini e ragazzi'); return; }
+    if (!PLAN.serverUrl(server().url) || !server().code) { toast('Manca il collegamento al server'); $('#plServer')?.focus(); return; }
+    runPlan();
+  };
+}
+
+// ---------- pianificazione: ricerca dei prezzi ----------
+const MODES = { aereo: 'Aereo', av: 'Treno alta velocità', treno: 'Altri treni', bus: 'Autobus' };
+// memoria dei prezzi sul dispositivo, separata da trip e foto: rifare la stessa ricerca non consuma richieste
+const priceCache = (() => {
+  let dbp;
+  const db = () => dbp = dbp || new Promise((res, rej) => {
+    const r = indexedDB.open('viaggi-prezzi', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('risposte', { keyPath: 'k' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  const run = async (mode, fn) => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction('risposte', mode), r = fn(t.objectStore('risposte')); t.oncomplete = () => res(r?.result); t.onerror = t.onabort = () => rej(t.error); }); };
+  return {
+    async get(k) { try { const x = await run('readonly', s => s.get(k)); return x && x.until > Date.now() ? x.v : null; } catch { return null; } },
+    async set(k, v, days) {
+      try {
+        await run('readwrite', s => s.put({ k, v, until: Date.now() + days * 864e5 }));
+        await run('readwrite', s => { s.openCursor().onsuccess = e => { const c = e.target.result; if (c) { if (c.value.until < Date.now()) c.delete(); c.continue(); } }; }); // via le risposte scadute
+      } catch { }
+    },
+  };
+})();
+let airports;
+const loadAirports = () => airports = airports || fetch('data/aeroporti.json?v=1').then(r => { if (!r.ok) throw new Error(); return r.json(); }).catch(() => { airports = null; throw Object.assign(new Error('L’elenco degli aeroporti non si è caricato: riprova'), { kind: 'rete' }); });
+const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('tempo scaduto')), ms))]);
+
+async function runPlan() {
+  const run = ++planRun, f = pf, p = prefs(), h = home(), from = slimHome(h);
+  const party = PLAN.party(f.adults, f.kids), far = PLAN.dist(from.center, f.to.center) > PLAN.MAX_GROUND;
+  const t = { from, to: f.to, start: f.start, end: f.end, adults: f.adults, kids: f.kids, rooms: f.rooms, party, out: { ...f.out, date: f.start }, back: { ...f.back, date: f.end } };
+  // luoghi noti per capire dove sono i turisti: di una città enorme (la prefettura di Tokyo) bastano i dintorni del centro
+  const zone = !f.to.wide && POI.km2(f.to.bbox) > 5000 ? mainBbox(circle(f.to.center, 10)) : f.to.bbox;
+  const steps = [['aereo', 'Voli'], ['treni', 'Treni'], ['bus', 'Autobus'], ['alloggi', 'Alloggi'], ['pasti', 'Ristoranti delle zone turistiche']], st = {};
+  openPage(`<div class="bar"><button class="iconBtn" id="rnBack">Indietro</button><span class="t">${esc(from.name)} → ${esc(f.to.name)}</span><span style="width:60px"></span></div>
+    <h2 style="margin-top:14px">Cerco le soluzioni</h2><p class="sub">${esc(fmtRange(f.start, f.end))}. I treni possono richiedere anche un minuto.</p><div id="planSteps" aria-live="polite"></div>`);
+  $('#rnBack').onclick = () => renderPlanForm();
+  const alive = () => run === planRun && $('#planSteps');
+  const draw = () => { if (alive()) $('#planSteps').innerHTML = steps.map(([k, name]) => `<div class="step ${st[k] ? st[k].ok ? 'ok' : 'no' : 'run'}"><span class="mark"></span><span><b>${name}</b>${st[k]?.err ? `<small>${esc(st[k].err)}</small>` : ''}</span></div>`).join(''); };
+  const track = (k, work) => work().then(v => { st[k] = { ok: true }; return v; }, e => { if (!e.kind) console.error(k, e); st[k] = { err: e.kind ? e.message : 'Risposta inattesa dal servizio: riprova più tardi' }; return null; }).finally(draw);
+  draw();
+  let api; try { api = PLAN.client(server(), priceCache); } catch (e) { toast(e.message); renderPlanForm(); return; }
+  const tooFar = () => { throw Object.assign(new Error('Destinazione troppo lontana per arrivarci via terra'), { kind: 'inutile' }); };
+  const [air, rail, coach, hotels, food] = await Promise.all([
+    track('aereo', async () => { const l = await loadAirports(); t.air = { from: PLAN.nearestAirport(l, from.center), to: PLAN.nearestAirport(l, f.to.center) }; return PLAN.flights(api, t, p); }),
+    track('treni', async () => far ? tooFar() : PLAN.trains(api, t)),
+    track('bus', async () => far ? tooFar() : PLAN.buses(api, t)),
+    track('alloggi', () => PLAN.hotels(api, t, p)),
+    track('pasti', async () => PLAN.food(api, t, p, await within(POI.load(zone, f.to.cc), 30e3).catch(() => null))),
+  ]);
+  if (!alive()) return;
+  const ground = PLAN.groundOptions([rail, coach].filter(Boolean), t, p), modes = [...(air || []), ...ground].sort((a, b) => a.gen - b.gen);
+  if (!modes.length && !hotels) { // niente di utilizzabile: si resta qui, con i motivi
+    $('#planSteps').insertAdjacentHTML('afterend', '<div class="row" style="margin-top:18px"><button class="btn plan" id="rnRetry">Riprova</button><button class="ghost" id="rnPrefs">Preferenze</button></div>');
+    $('#rnRetry').onclick = runPlan; $('#rnPrefs').onclick = () => openPrefs(() => renderPlanForm());
+    return;
+  }
+  const noTrain = rail && (rail.out.length || rail.back.length) ? '' : 'Trenitalia, Italo e OUIGO Spagna non hanno treni tra queste città';
+  const none = {
+    aereo: st.aereo.err, av: st.treni.err || noTrain || 'Nessun treno ad alta velocità sia all’andata sia al ritorno',
+    treno: st.treni.err || noTrain || 'Nessun altro treno sia all’andata sia al ritorno', bus: st.bus.err || 'Nessun autobus FlixBus sia all’andata sia al ritorno',
+  };
+  const n = PLAN.nights(f.start, f.end);
+  const plan = {
+    v: PLAN.VERSION, when: Date.now(), from, to: f.to, start: f.start, end: f.end, adults: f.adults, kids: [...f.kids], people: party.all, rooms: f.rooms, out: f.out, back: f.back,
+    nights: n, meals: PLAN.mealsFor(n), extra: p.extra, free: p.hFree,
+    prefs: p, // le preferenze usate: serviranno a calibrarle sulle scelte fatte
+    air: t.air || null, modes, why: Object.fromEntries(Object.keys(MODES).filter(m => !modes.some(x => x.mode === m)).map(m => [m, none[m]])),
+    hotels, whyHotels: st.alloggi.err || '', food: food || { price: p.meal, n: 0, zone: [], src: 'preferenze', why: st.pasti.err }, pick: { mode: modes[0]?.mode || '', hotel: hotels?.top[0]?.id || '' },
+  };
+  const old = f.tripId && trips.find(x => x.id === f.tripId);
+  openPlanResult(old ? { ...old, start: f.start, end: f.end, plan } : { id: uid(), title: f.to.name, place: { key: f.to.key, name: f.to.name, type: f.to.type, cc: f.to.cc, bbox: f.to.bbox, center: f.to.center }, start: f.start, end: f.end, stops: [], transports: [], created: Date.now(), plan }, true);
+}
+const slimHome = h => ({ key: h.key, name: h.name, en: h.en, cc: h.cc, country: h.country, center: h.center });
+
+// ---------- pianificazione: soluzioni e budget ----------
+const peopleText = n => n === 1 ? '1 persona' : `${n} persone`;
+const nightsText = n => n < 1 ? 'in giornata' : n === 1 ? '1 notte' : `${n} notti`;
+const duration = m => { m = Math.round(m); const h = Math.floor(m / 60); return [h ? `${h} h` : '', m % 60 ? `${m % 60} min` : ''].filter(Boolean).join(' ') || '0 min'; };
+function legHTML(name, l) {
+  const plus = PLAN.nights(l.dep.slice(0, 10), l.arr.slice(0, 10));
+  const stop = !l.changes ? 'diretto' : l.via?.length ? `${l.changes === 1 ? 'scalo' : l.changes + ' scali'} a ${l.via.join(', ')}` : l.changes === 1 ? '1 cambio' : `${l.changes} cambi`;
+  return `<div class="leg"><i>${name}</i><span><b>${esc(l.dep.slice(11, 16))} – ${esc(l.arr.slice(11, 16))}${plus > 0 ? ` <sup>+${plus}</sup>` : ''}</b> · ${esc(duration(l.travel + l.wait))}, ${esc(stop)}<small>${esc(l.from)} → ${esc(l.to)}${l.by?.[0] ? ' · ' + esc(l.by.join(', ')) : ''}${l.code?.length ? ' ' + esc(l.code.join(' + ')) : ''}</small></span></div>`;
+}
+function modeHTML(m, plan) {
+  const on = plan.pick.mode === m.mode, row = (a, b) => `<tr><td>${a}</td><td>${eur(b)}</td></tr>`;
+  return `<div class="opt ${on ? 'on' : ''}"><button type="button" class="optBtn" data-mode="${esc(m.mode)}" aria-pressed="${on}"><span class="radio"></span><span class="optTop"><b>${MODES[m.mode]}</b>${m === plan.modes[0] ? '<em>migliore</em>' : ''}${m.extra ? `<small>${eur(m.price)} di biglietti e ${eur(m.extra)} per gli aeroporti</small>` : ''}</span><span class="optPrice">${eur(m.price + m.extra)}</span></button>
+    <div class="legs">${legHTML('Andata', m.out)}${legHTML('Ritorno', m.back)}</div>
+    <details><summary>Costo generalizzato ${eur(m.gen)}</summary><table>${row('Biglietti', m.price)}${m.extra ? row('Tragitti per gli aeroporti', m.extra) : ''}${row('Tempo di viaggio e orari', m.time)}${m.extraTime ? row('Tempo per gli aeroporti', m.extraTime) : ''}</table></details>
+    ${m.linkBack && m.linkBack !== m.link ? linkHTML(m.link, 'Vedi l’andata') + linkHTML(m.linkBack, 'Vedi il ritorno') : linkHTML(m.link, 'Vedi i biglietti')}</div>`;
+}
+const kmText = v => v < 1 ? `${Math.round(v * 100) * 10}\u00a0m` : `${dec(v)}\u00a0km`;
+function hotelHTML(h, plan) {
+  const on = plan.pick.hotel === h.id;
+  const info = [h.type, h.score ? `voto ${dec(h.score)}` : 'senza voto', h.centre != null ? `${kmText(h.centre)} dal centro` : '', h.transit != null ? `mezzi a ${kmText(h.transit)}` : '', h.free && !plan.free ? 'cancellazione gratuita' : ''].filter(Boolean).join(' · ');
+  return `<div class="opt ${on ? 'on' : ''}"><button type="button" class="optBtn" data-hotel="${esc(h.id)}" aria-pressed="${on}"><span class="radio"></span><span class="optTop"><b>${esc(h.name)}</b><small>${esc(info)}</small><small>Costo generalizzato ${eur(h.gen)}</small></span><span class="optPrice">${eur(h.price)}</span></button>${linkHTML(h.link, 'Vedi su Booking')}</div>`;
+}
+const SLICE = { trasporto: '#338ced', alloggio: '#e76624', pasti: '#00a888', imprevisti: '#d28e05' };
+function pieHTML(b) {
+  const R = 84, C = 100, list = b.items.filter(i => i.val > 0), pct = i => b.total ? i.val / b.total * 100 : 0;
+  const pt = (r, a) => `${(C + r * Math.cos(a)).toFixed(2)} ${(C + r * Math.sin(a)).toFixed(2)}`;
+  let a = -Math.PI / 2;
+  const slices = list.map(i => {
+    const f = i.val / b.total, e = a + f * 2 * Math.PI, mid = (a + e) / 2, off = i.k === 'imprevisti' && list.length > 1 ? 9 : 0; // gli imprevisti sono la fetta staccata
+    const d = f > .9999 ? `M${pt(R, 0)}A${R} ${R} 0 1 1 ${pt(R, Math.PI)}A${R} ${R} 0 1 1 ${pt(R, 0)}Z` : `M${C} ${C}L${pt(R, a)}A${R} ${R} 0 ${f > .5 ? 1 : 0} 1 ${pt(R, e)}Z`;
+    a = e;
+    return `<g data-slice="${i.k}" transform="translate(${(off * Math.cos(mid)).toFixed(2)} ${(off * Math.sin(mid)).toFixed(2)})"><path d="${d}" fill="${SLICE[i.k]}"/>${f >= .07 ? `<text x="${(C + R * .64 * Math.cos(mid)).toFixed(1)}" y="${(C + R * .64 * Math.sin(mid)).toFixed(1)}">${Math.round(f * 100)}%</text>` : ''}</g>`;
+  }).join('');
+  return `<div class="pie"><svg viewBox="-6 -6 212 212" role="img" aria-label="${esc(`Budget stimato ${eur(b.total)}: ` + list.map(i => `${i.label} ${eur(i.val)}`).join(', '))}">${slices}</svg>
+    <table>${b.items.map(i => `<tr data-slice="${i.k}"><td><span class="sw" style="background:${SLICE[i.k]}"></span>${esc(i.label)}</td><td>${b.missing.includes(i.k) ? '–' : eur(i.val)}</td><td>${b.missing.includes(i.k) ? '' : dec(pct(i)) + '%'}</td></tr>`).join('')}</table></div>`;
+}
+function bindPie() {
+  for (const box of document.querySelectorAll('.pie')) {
+    let on = null;
+    const mark = k => { on = k || null; box.classList.toggle('sel', !!on); for (const x of box.querySelectorAll('[data-slice]')) x.classList.toggle('on', x.dataset.slice === on); };
+    const at = e => e.target.closest('[data-slice]')?.dataset.slice;
+    // col mouse segue il puntatore; col dito si tocca una voce per evidenziarla e si ritocca per tornare
+    box.onpointermove = e => { if (e.pointerType === 'mouse') mark(at(e)); };
+    box.onpointerleave = e => { if (e.pointerType === 'mouse') mark(null); };
+    box.onpointerup = e => { if (e.pointerType !== 'mouse') mark(at(e) === on ? null : at(e)); };
+  }
+}
+function budgetHTML(plan) {
+  const b = PLAN.budget(plan);
+  return `<p class="total"><span>Budget stimato</span><b>${eur(b.total)}</b><small>${plan.people > 1 ? `${eur(b.total / plan.people)} a persona` : ''}</small></p>${pieHTML(b)}
+    ${b.missing.length ? `<p class="miss">Manca ${b.missing.includes('trasporto') ? 'il trasporto' : ''}${b.missing.length > 1 ? ' e ' : ''}${b.missing.includes('alloggio') ? 'l’alloggio' : ''}: non ho trovato prezzi, quindi il totale è incompleto.</p>` : ''}
+    <p class="note">Prezzi del ${esc(fmtDate(new Date(plan.when).toISOString().slice(0, 10)))} per ${peopleText(plan.people)}, ${nightsText(plan.nights)}. Le attrazioni non sono comprese.</p>`;
+}
+// riquadro del budget dentro un trip salvato
+function planCardHTML(t) {
+  const p = t.plan, m = p.modes.find(x => x.mode === p.pick.mode), h = PLAN.hotelById(p.hotels, p.pick.hotel), moved = t.start !== p.start || t.end !== p.end;
+  return `<div class="card">${budgetHTML(p)}
+    ${moved ? `<p class="miss">Il budget è calcolato per ${esc(fmtRange(p.start, p.end))}: le date del trip sono cambiate, ricalcola i prezzi.</p>` : ''}
+    ${m ? `<div class="vrow"><span>${MODES[m.mode]}<small>da ${esc(p.from.name)}, andata e ritorno</small></span><b>${eur(m.price + m.extra)}</b></div>` : ''}
+    ${h ? `<div class="vrow"><span>${esc(h.name)}<small>${esc(h.type)}</small></span><b>${eur(h.price)}</b></div>` : ''}
+    <div class="two btns"><button class="ghost" id="planOpen">Tutte le soluzioni</button><button class="ghost" id="planAgain">Ricalcola i prezzi</button></div></div>`;
+}
+// fresh = appena calcolato, ancora da salvare; altrimenti ogni scelta si salva subito
+function openPlanResult(t, fresh = false) {
+  const p = t.plan, f = p.food;
+  const draw = () => {
+    const y = $('#planRes') ? $('#page').scrollTop : 0, open = [...document.querySelectorAll('#planRes details')].map(d => d.open);
+    openPage(`
+      <div class="bar"><button class="iconBtn" id="prBack">${fresh ? 'Indietro' : 'Chiudi'}</button><span class="t">${esc(p.from.name)} → ${esc(p.to.name)}</span>${fresh ? '<button class="iconBtn" id="prSave">Salva</button>' : '<span style="width:60px"></span>'}</div>
+      <div id="planRes"><p class="sub" style="margin-top:12px">${esc(fmtRange(p.start, p.end))} · ${nightsText(p.nights)} · ${peopleText(p.people)}</p>
+      <div class="card">${budgetHTML(p)}</div>
+      <div class="card"><h4 class="cardH">Come arrivare</h4><p class="sub">In ordine di costo generalizzato: prezzo più valore del tempo. Tocca un mezzo per usarlo nel budget.</p>
+        ${p.modes.map(m => modeHTML(m, p)).join('')}${Object.entries(p.why).map(([m, why]) => `<div class="opt off"><b>${MODES[m]}</b><small>${esc(why)}</small></div>`).join('')}</div>
+      ${p.hotels ? `<div class="card"><h4 class="cardH">Dove dormire: le 5 soluzioni migliori</h4><p class="sub">Prezzi per ${nightsText(p.nights)} e ${p.rooms === 1 ? '1 camera' : p.rooms + ' camere'}${p.free ? ', con cancellazione gratuita' : ''}. L’ordine tiene conto di posizione e voto.</p>${p.hotels.top.map(h => hotelHTML(h, p)).join('')}</div>
+        ${p.hotels.cats.length ? `<div class="card"><h4 class="cardH">Le migliori per categoria</h4>${p.hotels.cats.map(c => `<h5>${esc(c.name)}</h5>${c.items.map(h => hotelHTML(h, p)).join('')}`).join('')}</div>` : ''}`
+    : `<div class="card"><h4 class="cardH">Dove dormire</h4><p class="empty">${esc(p.whyHotels)}.</p></div>`}
+      <div class="card"><h4 class="cardH">Mangiare</h4><div class="vrow"><span>${p.meals} ${p.meals === 1 ? 'pasto' : 'pasti'} a testa per ${peopleText(p.people)}<small>${f.src === 'maps' ? `${eur(f.price)} a pasto: prezzo mediano di ${f.n} ristoranti ${f.zone.length ? 'vicino a ' + esc(f.zone.join(', ')) : 'del centro'}` : `${eur(f.price)} a pasto, valore delle Preferenze${f.why ? ': ' + esc(f.why) : ''}`}</small></span><b>${eur(f.price * p.meals * p.people)}</b></div></div>
+      ${fresh ? '<button class="btn plan wide" id="prSave2">Salva nei miei trip</button>' : ''}</div>`);
+    $('#page').scrollTop = y;
+    document.querySelectorAll('#planRes details').forEach((d, i) => { if (open[i]) d.open = true; });
+    bindPie();
+    $('#prBack').onclick = () => fresh ? renderPlanForm() : openViewer(t.id);
+    if (fresh) $('#prSave').onclick = $('#prSave2').onclick = save;
+    $('#pageBody').onclick = async e => {
+      const b = e.target.closest('[data-mode],[data-hotel]'); if (!b) return;
+      if (b.dataset.mode) p.pick.mode = b.dataset.mode; else p.pick.hotel = b.dataset.hotel;
+      draw();
+      if (!fresh) { await DB.putTrip(t); renderMapTrips(); }
+    };
+  };
+  const save = async () => {
+    t.updated = Date.now();
+    try { await DB.putTrip(t); } catch { toast('Il browser non permette di salvare dati'); return; }
+    askPersist(); await loadTrips(); toast('Viaggio salvato'); openViewer(t.id);
+  };
+  draw();
 }
 
 // ---------- avvio ----------
