@@ -9,7 +9,7 @@ const PLAN = (() => {
   const DEFAULTS = {
     mode: 1, timeDep: '08:00', timeArr: '10:00',            // 1 = conta l'ora di partenza, 2 = conta l'ora di arrivo
     votEarly: 2, votLate: 5, votTravel: 10, votLayover: 50, // €/h a persona
-    aptCost: 10, aptMin: 60, aptWait: 120, votApt: 10,      // € e minuti per ogni tragitto da/per l'aeroporto, minuti prima del volo, €/h
+    aptKm: 60, aptCost: 10, aptMin: 60, aptWait: 120, votApt: 10, // aeroporti entro questi km dal centro; € e minuti per ogni tragitto, minuti prima del volo, €/h
     hCentre: 15, hTransit: 10,                              // €/km a notte: dal centro, dai mezzi pubblici
     hPoint: 5, hLow: 15, hFree: true,                       // € a notte per ogni punto sotto il 10 e sotto il 7; solo cancellazione gratuita
     meal: 30, extra: 20,                                    // € a pasto se mancano i dati; % di imprevisti
@@ -55,11 +55,20 @@ const PLAN = (() => {
   }
 
   // ---------- aereo ----------
-  // aeroporti: [IATA, nome, città, lon, lat]
-  function nearestAirport(list, at) {
-    let m = null;
-    for (const a of list) { const d = dist(at, [a[3], a[4]]); if (!m || d < m.km) m = { id: a[0], name: a[1], city: a[2], km: d }; }
-    return m;
+  // aeroporti: [IATA, nome, lon, lat, paese]
+  const SCHENGEN = 'AT BE BG CH CZ DE DK EE ES FI FR GR HR HU IS IT LI LT LU LV MT NL NO PL PT RO SE SI SK'.split(' ');
+  // gli aeroporti di una città: il più vicino c'è sempre, gli altri entro max km (al massimo 7, il limite di Google Voli)
+  // e senza una frontiera da passare: Vienna va bene per Bratislava, Johor in Malesia non va bene per Singapore
+  function nearAirports(list, at, max) {
+    const l = list.map(a => ({ id: a[0], name: a[1], cc: a[4], km: dist(at, [a[2], a[3]]) })).sort((a, b) => a.km - b.km), first = l[0];
+    const open = a => a.cc === first.cc || (SCHENGEN.includes(a.cc) && SCHENGEN.includes(first.cc));
+    return l.filter(a => a === first || (a.km <= max && open(a))).slice(0, 7);
+  }
+  // un aeroporto vicino a entrambe le città resta a quella che ce l'ha più vicino
+  function airports(list, from, to, max) {
+    const a = nearAirports(list, from, max), b = nearAirports(list, to, max);
+    const own = (l, other) => l.filter((x, i) => !i || !other.some((y, j) => y.id === x.id && (!j || y.km <= x.km)));
+    return { from: own(a, b), to: own(b, a) };
   }
   function parseFlights(j) {
     return [...(j?.best_flights || []), ...(j?.other_flights || [])].filter(f => f.price > 0 && f.flights?.length).map(f => {
@@ -76,20 +85,22 @@ const PLAN = (() => {
   // soldi e tempo per gli aeroporti: 4 tragitti (casa-aeroporto e aeroporto-città, andata e ritorno) e 2 attese prima del volo
   const airportExtra = (p, people) => ({ money: people * 4 * p.aptCost, time: people * (4 * p.aptMin + 2 * p.aptWait) / 60 * p.votApt });
   async function flights(api, t, p) {
-    if (t.air.from.id === t.air.to.id) throw problem(`Partenza e destinazione hanno lo stesso aeroporto (${t.air.from.id})`);
-    const n = t.party.all, q = {
-      engine: 'google_flights', type: 1, departure_id: t.air.from.id, arrival_id: t.air.to.id, outbound_date: t.start, return_date: t.end,
+    const { from, to } = t.air, ids = (l, sep) => l.map(a => a.id).join(sep);
+    if (from[0].id === to[0].id) throw problem(`Partenza e destinazione hanno lo stesso aeroporto (${from[0].id})`);
+    const n = t.party.all, q = { // più aeroporti separati da virgole contano come una sola ricerca
+      engine: 'google_flights', type: 1, departure_id: ids(from, ','), arrival_id: ids(to, ','), outbound_date: t.start, return_date: t.end,
       adults: t.party.air.adults, children: t.party.air.children, infants_on_lap: t.party.air.lap, infants_in_seat: t.party.air.seat, currency: 'EUR', hl: 'it', gl: 'it',
     };
-    const none = `Nessun volo trovato da ${t.air.from.id} a ${t.air.to.id} in queste date`;
+    const none = `Nessun volo trovato da ${ids(from, ', ')} a ${ids(to, ', ')} in queste date`;
     const go = await api.search(q);
     const out = best(parseFlights(go).filter(f => f.token), f => f.price + legCost(f.leg, t.out, p, n));
     if (!out) throw problem(none);
     // il prezzo che arriva col ritorno è già quello di andata e ritorno insieme
     const back = best(parseFlights(await api.search({ ...q, departure_token: out.x.token })), f => f.price + legCost(f.leg, t.back, p, n));
     if (!back) throw problem(none);
-    const x = airportExtra(p, n), link = go.search_metadata?.google_flights_url;
-    return [option('aereo', back.x.price, out.x.leg, back.x.leg, t, p, { extra: x.money, extraTime: x.time, link: /^https:\/\/www\.google\./.test(link || '') ? link : `https://www.google.com/travel/flights?hl=it&curr=EUR&q=${encodeURIComponent(`Flights from ${q.departure_id} to ${q.arrival_id} on ${t.start} through ${t.end}`)}` })];
+    const x = airportExtra(p, n), link = go.search_metadata?.google_flights_url, leg = out.x.leg;
+    const name = id => { const a = [...from, ...to].find(a => a.id === id); return a ? `${a.name} (${id})` : id; }, named = l => ({ ...l, from: name(l.from), to: name(l.to) });
+    return [option('aereo', back.x.price, named(leg), named(back.x.leg), t, p, { extra: x.money, extraTime: x.time, link: /^https:\/\/www\.google\./.test(link || '') ? link : `https://www.google.com/travel/flights?hl=it&curr=EUR&q=${encodeURIComponent(`Flights from ${leg.from} to ${leg.to} on ${t.start} through ${t.end}`)}` })];
   }
   // un mezzo con la sua andata e il suo ritorno: price = biglietti, extra = altri soldi veri, gen = costo generalizzato
   function option(mode, price, out, back, t, p, more = {}) {
@@ -331,6 +342,6 @@ const PLAN = (() => {
     };
   }
 
-  return { VERSION, DEFAULTS, CATS, MAX_GROUND, NO_TRANSIT, sum, median, dist, fold, nights, party, legCost, nearestAirport, parseFlights, airportExtra, flights, option, parseTrains, parseBuses, groundOptions, trains, buses, category, km, parseHotels, scoreCost, rankHotels, pickHotels, hotels, touristZone, currencyOf, parsePrice, food, mealsFor, hotelById, budget, serverUrl, explain, client };
+  return { VERSION, DEFAULTS, CATS, MAX_GROUND, NO_TRANSIT, sum, median, dist, fold, nights, party, legCost, nearAirports, airports, parseFlights, airportExtra, flights, option, parseTrains, parseBuses, groundOptions, trains, buses, category, km, parseHotels, scoreCost, rankHotels, pickHotels, hotels, touristZone, currencyOf, parsePrice, food, mealsFor, hotelById, budget, serverUrl, explain, client };
 })();
 if (typeof module !== 'undefined') module.exports = PLAN;

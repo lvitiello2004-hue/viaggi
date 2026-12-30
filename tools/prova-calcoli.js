@@ -51,11 +51,17 @@ const plan = { modes: [{ mode: 'aereo', price: 300, extra: 120 }], hotels: { top
 eq(P.budget(plan).items.map(i => Math.round(i.val)), [420, 200, 270, 178]); near(P.budget(plan).total, 890 * 1.2); eq(P.budget(plan).missing, []);
 eq(P.budget({ ...plan, pick: {} }).missing, ['trasporto', 'alloggio']); eq(P.budget({ ...plan, nights: 0, pick: { mode: 'aereo' } }).missing, []);
 
-eq([[14.249, 40.836], [-2.935, 43.263], [2.17, 41.38]].map(c => P.nearestAirport(AIR, c).id), ['NAP', 'BIO', 'BCN']);
+// ---------- aeroporti: il più vicino sempre, gli altri entro la distanza scelta e senza frontiere da passare ----------
+const near2 = (c, km = 60) => P.nearAirports(AIR, c, km).map(a => a.id), at = { napoli: [14.249, 40.836], salerno: [14.766, 40.678], bilbao: [-2.935, 43.263], londra: [-.128, 51.507] };
+eq([at.napoli, [2.17, 41.38], [12.483, 41.893], [9.19, 45.464], at.londra].map(c => near2(c)), [['NAP'], ['BCN'], ['CIA', 'FCO'], ['LIN', 'MXP', 'BGY'], ['LCY', 'LHR', 'LGW', 'LTN', 'STN', 'SEN']]);
+eq([[103.852, 1.29], [114.163, 22.279], [17.107, 48.148]].map(c => near2(c)), [['XSP', 'SIN'], ['HKG'], ['BTS', 'VIE']]);   // Johor e Shenzhen sono oltre frontiera, Vienna no
+eq([near2(at.londra, 0), near2(at.londra, 500).length, near2([14.766, 40.678])], [['LCY'], 7, ['QSR', 'NAP']]);
+const pair = (a, b) => { const x = P.airports(AIR, a, b, 60); return [x.from, x.to].map(l => l.map(a => a.id)); };
+eq([pair(at.napoli, at.salerno), pair(at.salerno, at.napoli), pair(at.napoli, at.londra)[1].length], [[['NAP'], ['QSR']], [['QSR'], ['NAP']], 6]);   // un aeroporto in comune resta alla città più vicina
 eq(['viaggi.x.workers.dev', 'https://viaggi.x.workers.dev/', 'http://viaggi.x.workers.dev', 'http://localhost:9000/a', '', 'non un indirizzo'].map(P.serverUrl), ['https://viaggi.x.workers.dev', 'https://viaggi.x.workers.dev', null, 'http://localhost:9000', null, null]);
 
 (async () => {
-  const trip = { start: '2027-02-26', end: '2027-02-28', from: { en: 'Naples', cc: 'IT' }, to: { en: 'Rome', cc: 'IT', name: 'Roma', center: [12.48, 41.89] }, adults: 2, kids: [], party: P.party(2), rooms: 1, out: by1, back: { ...by1, date: '2027-02-28' }, air: { from: { id: 'NAP' }, to: { id: 'BIO' } } };
+  const trip = { start: '2027-02-26', end: '2027-02-28', from: { en: 'Naples', cc: 'IT' }, to: { en: 'Rome', cc: 'IT', name: 'Roma', center: [12.48, 41.89] }, adults: 2, kids: [], party: P.party(2), rooms: 1, out: by1, back: { ...by1, date: '2027-02-28' }, air: { from: [{ id: 'NAP', name: 'Napoli-Capodichino' }], to: [{ id: 'BIO', name: 'Bilbao' }, { id: 'VIT', name: 'Vitoria' }] } };
 
   // ---------- aereo: si sceglie l'andata, poi il ritorno legato a quell'andata ----------
   const air = (id, time) => ({ id, time }), fl = (price, dep, arr, min, lay, departure_token) => ({ price, departure_token, layovers: lay ? [{ duration: lay, id: 'MAD' }] : undefined,
@@ -63,11 +69,13 @@ eq(['viaggi.x.workers.dev', 'https://viaggi.x.workers.dev/', 'http://viaggi.x.wo
   const asked = [], flights = { search: async q => { asked.push(q); return q.departure_token ? { other_flights: [fl(520, '2027-02-28 05:00', '2027-02-28 07:30', 150), fl(500, '2027-02-28 18:00', '2027-02-28 23:30', 150, 180)] }
     : { best_flights: [fl(400, '2027-02-26 07:00', '2027-02-26 13:00', 160, 120, 't1')], other_flights: [fl(480, '2027-02-26 09:00', '2027-02-26 11:30', 150, 0, 't2')] }; } };
   const [f] = await P.flights(flights, trip, p);
+  eq(asked.map(q => [q.departure_id, q.arrival_id]), [['NAP', 'BIO,VIT'], ['NAP', 'BIO,VIT']]);   // tutti gli aeroporti nella stessa ricerca
+  eq([f.out.from, f.out.to], ['Napoli-Capodichino (NAP)', 'Bilbao (BIO)']); A.match(decodeURIComponent(f.link), /from NAP to BIO on/); n++;
   eq(asked[1].departure_token, 't2');                            // 480 + 2·25 = 530 batte 400 + 2·(2 + 26,67 + 100) = 657
   eq([f.price, f.back.dep], [520, '2027-02-28 05:00']);         // 520 + 2·(6 + 25) = 582 batte 500 + 2·(25 + 150) = 850
   near(f.extra, 2 * 4 * 10); near(f.extraTime, 2 * 8 * 10); near(f.gen, 520 + 80 + 50 + 62 + 160);
-  await fails(P.flights({ search: async () => ({ error: "Google Flights hasn't returned any results for this query." }) }, trip, p), /Nessun volo trovato da NAP a BIO/);
-  await fails(P.flights(flights, { ...trip, air: { from: { id: 'NAP' }, to: { id: 'NAP' } } }, p), /stesso aeroporto/);
+  await fails(P.flights({ search: async () => ({ error: "Google Flights hasn't returned any results for this query." }) }, trip, p), /Nessun volo trovato da NAP a BIO, VIT/);
+  await fails(P.flights(flights, { ...trip, air: { from: [{ id: 'NAP' }], to: [{ id: 'NAP' }, { id: 'QSR' }] } }, p), /stesso aeroporto/);
 
   // ---------- treni e autobus ----------
   const tr = (from, date, h, hs, price) => ({ operator: 'Trenitalia', from, date, departure: `${date}T${h}`, arrival: `${date}T23:00`, durationMinutes: hs ? 70 : 150, changes: 0, isHighSpeed: hs, priceTotal: price });
