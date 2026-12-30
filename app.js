@@ -843,8 +843,8 @@ const PREFS = [
     ['votEarly', 'Ogni ora di partenza anticipata', '€'], ['votLate', 'Ogni ora di arrivo in ritardo', '€']]],
   ['Valore del tempo', 'Quanto vale per te un’ora, a persona. Più è alto, più l’app preferisce le soluzioni veloci.', [
     ['votTravel', 'Un’ora in viaggio', '€'], ['votLayover', 'Un’ora di attesa a uno scalo', '€']]],
-  ['Aeroporto', 'A persona. In un’andata e ritorno si contano 4 tragitti da o per l’aeroporto e 2 attese.', [
-    ['aptCost', 'Costo di un tragitto', '€'], ['aptMin', 'Durata di un tragitto', 'min'], ['aptWait', 'Attesa prima del volo', 'min'], ['votApt', 'Un’ora di tragitto o attesa', '€']]],
+  ['Aeroporto', 'Costi e tempi a persona, uguali per tutti gli aeroporti. In un’andata e ritorno si contano 4 tragitti e 2 attese.', [
+    ['aptKm', 'Aeroporti entro questa distanza', 'km'], ['aptCost', 'Costo di un tragitto', '€'], ['aptMin', 'Durata di un tragitto', 'min'], ['aptWait', 'Attesa prima del volo', 'min'], ['votApt', 'Un’ora di tragitto o attesa', '€']]],
   ['Alloggio', 'Quanto pesa ogni cosa per una notte: sono costi usati solo per confrontare, non entrano nel budget.', [
     ['hCentre', 'Ogni km dal centro', '€'], ['hTransit', 'Ogni km dai mezzi pubblici', '€'], ['hPoint', 'Ogni punto di voto sotto il 10', '€'], ['hLow', 'Ogni punto di voto sotto il 7', '€'],
     ['hFree', 'Solo con cancellazione gratuita', [[true, 'Sì'], [false, 'No']]]]],
@@ -996,7 +996,7 @@ const priceCache = (() => {
   };
 })();
 let airports;
-const loadAirports = () => airports = airports || fetch('data/aeroporti.json?v=1').then(r => { if (!r.ok) throw new Error(); return r.json(); }).catch(() => { airports = null; throw Object.assign(new Error('L’elenco degli aeroporti non si è caricato: riprova'), { kind: 'rete' }); });
+const loadAirports = () => airports = airports || fetch('data/aeroporti.json?v=2').then(r => { if (!r.ok) throw new Error(); return r.json(); }).catch(() => { airports = null; throw Object.assign(new Error('L’elenco degli aeroporti non si è caricato: riprova'), { kind: 'rete' }); });
 const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('tempo scaduto')), ms))]);
 
 async function runPlan() {
@@ -1016,7 +1016,7 @@ async function runPlan() {
   let api; try { api = PLAN.client(server(), priceCache); } catch (e) { toast(e.message); renderPlanForm(); return; }
   const tooFar = () => { throw Object.assign(new Error('Destinazione troppo lontana per arrivarci via terra'), { kind: 'inutile' }); };
   const [air, rail, coach, hotels, food] = await Promise.all([
-    track('aereo', async () => { const l = await loadAirports(); t.air = { from: PLAN.nearestAirport(l, from.center), to: PLAN.nearestAirport(l, f.to.center) }; return PLAN.flights(api, t, p); }),
+    track('aereo', async () => { const l = await loadAirports(); t.air = PLAN.airports(l, from.center, f.to.center, p.aptKm); return PLAN.flights(api, t, p); }),
     track('treni', async () => far ? tooFar() : PLAN.trains(api, t)),
     track('bus', async () => far ? tooFar() : PLAN.buses(api, t)),
     track('alloggi', () => PLAN.hotels(api, t, p)),
