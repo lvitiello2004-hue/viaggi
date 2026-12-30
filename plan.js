@@ -16,7 +16,7 @@ const PLAN = (() => {
   };
   const LOW = 7;            // sotto questo voto ogni punto pesa hLow invece di hPoint
   const NO_TRANSIT = 1;     // km dai mezzi pubblici se Booking non li indica (li mostra solo quando sono vicini)
-  const MAX_GROUND = 3000;  // km in linea d'aria oltre i quali treni e autobus non si cercano
+  const MAX_GROUND = 1000;  // km in linea d'aria oltre i quali treni e autobus non si cercano, per risparmiare il credito di Apify
   const FEW = 5;            // con meno alloggi di così in una categoria si fa una ricerca apposta
   const DAY = 864e5, HOUR = 36e5;
 
@@ -280,13 +280,22 @@ const PLAN = (() => {
       return u.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(u.hostname) ? u.origin : null;
     } catch { return null; }
   }
+  const longDate = ms => new Date(ms).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
   const SAYS = {
     codice: 'Il codice d’accesso non è quello del server',
+    invito: 'Questo invito non è più valido: chiedine uno nuovo',
+    riservato: 'Solo chi gestisce il server può invitare altre persone',
+    limite: 'Hai già usato la pianificazione di questo mese',
+    riserva: 'Le ricerche gratuite di questo mese sono finite: riprova più avanti',
+    riserva_apify: 'Il credito gratuito per treni e autobus di questo mese è finito',
+    ripetuta: 'Le ricerche di questa pianificazione sono finite: per rivedere i prezzi rimetti le preferenze di prima',
+    non_iniziata: 'La ricerca è scaduta: torna indietro e riprova',
     manca_codice: 'Nel server manca CODICE, oppure ha meno di 12 caratteri',
     manca_serpapi: 'Nel server manca la chiave di SerpApi (SERPAPI_KEY)',
     manca_apify: 'Nel server manca la chiave di Apify (APIFY_TOKEN)',
   };
   function explain(e = {}) {
+    if (e.errore === 'limite' && e.dal) return `${SAYS.limite}: la prossima è dal ${longDate(e.dal)}`;
     if (SAYS[e.errore]) return SAYS[e.errore];
     if (e.errore === 'serpapi') {
       if (e.stato === 401) return 'SerpApi non accetta la chiave messa nel server';
@@ -304,20 +313,25 @@ const PLAN = (() => {
     const base = serverUrl(url);
     if (!base || !code) throw problem('Manca il collegamento al server', 'server');
     // keep: quali risposte vale la pena conservare (non quelle vuote o con errori, che tra poco potrebbero riuscire)
-    async function call(path, { body, days = 0, keep = () => true } = {}) {
+    async function call(path, { body, method = body ? 'POST' : 'GET', days = 0, keep = () => true } = {}) {
       const old = days && await cache?.get(path);
       if (old) return old;
       let r;
       try {
-        r = await fetcher(base + path, { method: body ? 'POST' : 'GET', headers: { 'X-Codice': code, ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout?.(60e3) });
+        r = await fetcher(base + path, { method, headers: { 'X-Codice': code, ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout?.(60e3) });
       } catch (e) { throw problem(e.name === 'TimeoutError' ? 'La ricerca ha richiesto troppo tempo: riprova' : 'Il server non risponde: controlla la connessione e l’indirizzo nelle Preferenze', 'rete'); }
       const j = await r.json().catch(() => null);
-      if (!r.ok || j === null) throw problem(explain(j || {}), 'servizio');
+      if (!r.ok || j === null) throw Object.assign(problem(explain(j || {}), 'servizio'), { code: j?.errore, dal: j?.dal });
       if (days && keep(j)) await cache?.set(path, j, days);
       return j;
     }
     return {
       state: () => call('/stato'),
+      // prima di cercare: a chi usa un invito il server concede una pianificazione al mese
+      begin: viaggio => call('/pianifica', { body: { viaggio } }),
+      invites: () => call('/inviti'),
+      invite: nome => call('/inviti', { body: { nome } }),
+      uninvite: codice => call('/inviti?codice=' + encodeURIComponent(codice), { method: 'DELETE' }),
       async search(params, days = 1) {
         const u = new URLSearchParams();
         for (const k of Object.keys(params).sort()) if (params[k] !== '' && params[k] != null && params[k] !== 0) u.set(k, params[k]);
@@ -342,6 +356,6 @@ const PLAN = (() => {
     };
   }
 
-  return { VERSION, DEFAULTS, CATS, MAX_GROUND, NO_TRANSIT, sum, median, dist, fold, nights, party, legCost, nearAirports, airports, parseFlights, airportExtra, flights, option, parseTrains, parseBuses, groundOptions, trains, buses, category, km, parseHotels, scoreCost, rankHotels, pickHotels, hotels, touristZone, currencyOf, parsePrice, food, mealsFor, hotelById, budget, serverUrl, explain, client };
+  return { VERSION, DEFAULTS, CATS, MAX_GROUND, NO_TRANSIT, sum, median, dist, fold, nights, party, legCost, nearAirports, airports, parseFlights, airportExtra, flights, option, parseTrains, parseBuses, groundOptions, trains, buses, category, km, parseHotels, scoreCost, rankHotels, pickHotels, hotels, touristZone, currencyOf, parsePrice, food, mealsFor, hotelById, budget, serverUrl, longDate, explain, client };
 })();
 if (typeof module !== 'undefined') module.exports = PLAN;

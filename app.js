@@ -788,7 +788,15 @@ const conf = {
 };
 const prefs = () => ({ ...PLAN.DEFAULTS, ...conf.get('preferenze', {}) });
 const home = () => conf.get('casa', null);
-const server = () => conf.get('server', { url: '', code: '' });
+const server = () => conf.get('server', { url: '', code: '' }); // per chi usa un invito anche nome, quando (ultima pianificazione) e dal (la prossima, se quella del mese è già usata)
+const waiting = sv => sv.dal > Date.now();
+const quotaText = sv => waiting(sv) ? `La prossima pianificazione è dal ${PLAN.longDate(sv.dal)}.` : 'Puoi fare una pianificazione al mese.';
+// chiede al server chi è l’utente e se può pianificare
+async function checkServer() {
+  const { url, code } = server(), s = await PLAN.client({ url, code }).state();
+  if (server().code === code) conf.set('server', { url, code, ...s.utente });
+  return s;
+}
 const eur = v => new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0, useGrouping: 'always' }).format(v) + '\u00a0€';
 const dec = (v, n = 1) => new Intl.NumberFormat('it-IT', { maximumFractionDigits: n }).format(v);
 const safeLink = u => /^https:\/\//i.test(u || '') ? u : '';
@@ -864,10 +872,11 @@ function openPrefs(back) {
     ${PREFS.map(([t, note, list]) => `<div class="card"><h4 class="cardH">${t}</h4>${note ? `<p class="sub">${esc(note)}</p>` : ''}${list.map(field).join('')}</div>`).join('')}
     <button class="ghost wide" id="pfReset">Ripristina i valori iniziali</button>
     <div class="card" id="srvCard"><h4 class="cardH">Collegamento ai prezzi</h4>
-      <p class="sub">Il server custodisce le chiavi dei servizi. Indirizzo e codice restano su questo dispositivo e non finiscono nel backup.</p>
-      <label class="f" for="srvUrl">Indirizzo del server</label><input class="in" id="srvUrl" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="viaggi.….workers.dev" value="${esc(sv.url)}">
+      <p class="sub" id="srvSub"></p>
+      <label class="f" for="srvUrl">Indirizzo del server o link d’invito</label><input class="in" id="srvUrl" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="viaggi.….workers.dev" value="${esc(sv.url)}">
       <label class="f" for="srvCode">Codice d’accesso</label><input class="in" id="srvCode" type="password" autocomplete="off" value="${esc(sv.code)}">
-      <button class="ghost wide" id="srvTest" style="margin-top:12px">Prova il collegamento</button><div id="srvOut" aria-live="polite"></div></div>
+      <button class="ghost wide" id="srvTest" style="margin-top:12px">Prova il collegamento</button><div id="srvOut" aria-live="polite"></div>
+      <button class="ghost wide" id="srvInv" style="margin-top:12px">Utenti invitati</button></div>
   `);
   const again = () => { const y = $('#page').scrollTop; openPrefs(back); $('#page').scrollTop = y; };
   $('#pfClose').onclick = back;
@@ -883,19 +892,97 @@ function openPrefs(back) {
       const time = e.target.type === 'time', v = time ? e.target.value : parseFloat(e.target.value.trim().replace(',', '.'));
       if (time ? /^\d{2}:\d{2}$/.test(v) : v >= 0 && v < 1e5) { save(k, v); if (!time) e.target.value = num(v); }
       else { e.target.value = time ? prefs()[k] : num(prefs()[k]); toast('Scrivi un numero da 0 in su'); }
-    } else if (e.target.id === 'srvUrl' || e.target.id === 'srvCode') conf.set('server', { url: $('#srvUrl').value.trim(), code: $('#srvCode').value.trim() });
+    } else if (e.target.id === 'srvUrl' || e.target.id === 'srvCode') {
+      $('#srvOut').textContent = '';
+      if (saveServer()) testServer();
+    }
   };
   $('#pfReset').onclick = async () => { if (await confirmDlg('Riportare tutte le preferenze ai valori iniziali? Città di residenza e server restano.', 'Ripristina')) { conf.set('preferenze', {}); again(); } };
-  $('#srvTest').onclick = async () => {
+  const drawServer = () => {
+    const s = server(); if (!$('#srvSub')) return;
+    $('#srvSub').innerHTML = s.nome ? `Sei collegato come <b>${esc(s.nome)}</b>. ${quotaText(s)}` : 'Il server custodisce le chiavi dei servizi. Indirizzo e codice restano su questo dispositivo e non finiscono nel backup.';
+    $('#srvInv').hidden = !PLAN.serverUrl(s.url) || !s.code || !!s.nome;
+  };
+  drawServer();
+  const saveServer = () => {
+    const inv = readInvite($('#srvUrl').value) || readInvite($('#srvCode').value), old = server(); // si può anche incollare un link d’invito
+    if (inv) { $('#srvUrl').value = inv.url; $('#srvCode').value = inv.code; }
+    const url = $('#srvUrl').value.trim(), code = $('#srvCode').value.trim();
+    if (url !== old.url || code !== old.code) conf.set('server', { url, code });
+    drawServer();
+    return !!inv;
+  };
+  $('#srvInv').onclick = () => { const y = $('#page').scrollTop; openInvites(() => { openPrefs(back); $('#page').scrollTop = y; }); };
+  const testServer = async () => {
     const out = $('#srvOut');
-    conf.set('server', { url: $('#srvUrl').value.trim(), code: $('#srvCode').value.trim() });
     out.innerHTML = '<div class="loading">Provo…</div>';
     try {
-      const s = await PLAN.client(server()).state();
+      const s = await checkServer();
+      if (s.utente) { out.innerHTML = '<p class="srv ok">Il collegamento funziona.</p>'; drawServer(); return; }
       const line = (name, x, ok) => `<p class="srv ${x?.ok ? 'ok' : 'no'}"><b>${name}</b> ${x?.ok ? ok(x) : x?.motivo === 'manca' ? 'manca la chiave nel server' : 'la chiave non è valida'}</p>`;
       out.innerHTML = line('SerpApi', s.serpapi, x => `collegato${x.restano != null ? `, ${x.restano} ricerche rimaste questo mese` : ''}`) + line('Apify', s.apify, x => `collegato${x.usati != null ? `, usati ${dec(x.usati, 2)} $${x.massimo ? ` su ${dec(x.massimo, 2)} $` : ''} questo mese` : ''}`);
     } catch (e) { out.innerHTML = `<p class="srv no">${esc(e.message)}.</p>`; }
   };
+  $('#srvTest').onclick = () => { saveServer(); testServer(); };
+}
+
+// ---------- utenti invitati ----------
+// link personale: .../viaggi/#invito=<server>/<codice>. La parte dopo # resta nel browser: chi ospita la pagina non la riceve
+const inviteLink = code => `${location.origin}${location.pathname}#invito=${new URL(PLAN.serverUrl(server().url)).host}/${code}`;
+const readInvite = text => { const m = String(text).trim().match(/#invito=([\w.:-]+)\/(\w+)$/); return m && { url: m[1], code: m[2] }; };
+async function sendLink(link) {
+  try {
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ url: link }); return; }
+    await navigator.clipboard.writeText(link); toast('Link copiato: incollalo in un messaggio');
+  } catch (e) { if (e.name !== 'AbortError') window.prompt('Copia questo link e invialo:', link); }
+}
+// elenco per chi gestisce il server: crea i link, vede chi ha già pianificato, toglie un invito
+function openInvites(back) {
+  const api = PLAN.client(server()); let list = null;
+  openPage(`
+    <div class="bar"><button class="iconBtn" id="ivBack">Indietro</button><span class="t">Utenti invitati</span><span style="width:60px"></span></div>
+    <p class="sub" style="margin-top:12px">Ogni persona riceve un link personale e può fare una pianificazione al mese. Le ricerche gratuite bastano per 25 persone al mese: le ultime 50 restano sempre a te.</p>
+    <div class="stopSearch"><input class="in" id="ivName" maxlength="40" placeholder="Nome della persona" aria-label="Nome della persona" autocomplete="off" enterkeyhint="done"><button class="ghost" id="ivAdd">Crea invito</button></div>
+    <div class="card" id="ivList"><div class="loading">Un attimo…</div></div>`);
+  const state = u => !u.quando ? 'Non ha ancora pianificato' : `Ha pianificato il ${PLAN.longDate(u.quando)}, ${u.dal ? `può rifarlo dal ${PLAN.longDate(u.dal)}` : 'può pianificare di nuovo'}`;
+  const draw = () => { if ($('#ivList')) $('#ivList').innerHTML = list.map((u, i) => `<div class="vrow col"><span><b>${esc(u.nome)}</b><small>${state(u)}</small></span><span class="two"><button class="ghost" data-send="${i}">Invia link</button><button class="ghost" data-drop="${i}">Togli</button></span></div>`).join('') || '<p class="empty">Ancora nessun invitato.</p>'; };
+  $('#ivBack').onclick = back;
+  const add = async () => {
+    const nome = $('#ivName').value.trim(); if (!list) return;
+    if (!nome) { toast('Scrivi il nome della persona'); $('#ivName').focus(); return; }
+    $('#ivAdd').disabled = true;
+    try { list.push(await api.invite(nome)); if ($('#ivName')) $('#ivName').value = ''; draw(); toast(`Invito creato: ora invia il link a ${nome}`); } catch (e) { toast(e.message); }
+    if ($('#ivAdd')) $('#ivAdd').disabled = false;
+  };
+  $('#ivAdd').onclick = add;
+  $('#ivName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+  $('#ivList').onclick = async e => {
+    const { send, drop } = e.target.closest('button')?.dataset || {}, u = list?.[send ?? drop]; if (!u) return;
+    if (send) { sendLink(inviteLink(u.codice)); return; }
+    if (!await confirmDlg(`Togliere l’invito di ${u.nome}? Il suo link smetterà di funzionare.`, 'Togli')) return;
+    try { await api.uninvite(u.codice); list = list.filter(x => x !== u); draw(); } catch (err) { toast(err.message); }
+  };
+  api.invites().then(l => { list = l; draw(); }, e => { if ($('#ivList')) $('#ivList').innerHTML = `<p class="srv no">${esc(e.message)}.</p>`; });
+}
+// apertura di un link d’invito
+async function acceptInvite() {
+  const inv = readInvite(location.hash); if (!inv) return;
+  const old = server(), clear = () => history.replaceState(null, '', location.pathname + location.search);
+  const show = (title, text, button, act) => {
+    if (!$('#page').hidden) { toast(title); return; } // si sta facendo altro: basta un avviso
+    openSheet(`<h2>${esc(title)}</h2><p class="sub">${esc(text)}</p><button class="btn plan wide" id="ivGo">${button}</button>`);
+    $('#ivGo').onclick = act;
+  };
+  if (old.code && old.code !== inv.code && !await confirmDlg('Questo dispositivo usa già un altro codice d’accesso. Vuoi sostituirlo con quello dell’invito?', 'Sostituisci')) { clear(); return; }
+  try {
+    const { utente: u } = await PLAN.client(inv).state();
+    clear();
+    conf.set('server', { ...inv, ...u });
+    show(u ? `Ciao ${u.nome}!` : 'Sei collegato', `Qui puoi stimare il budget di un viaggio: cerca una città e tocca “Pianifica trip”. ${u ? quotaText(u) : ''}`, 'Inizia', () => { closeSheet(); $('#q').focus(); });
+  } catch (e) {
+    if (!['invito', 'codice'].includes(e.code)) { show('Collegamento non riuscito', `${e.message}.`, 'Riprova', acceptInvite); return; }
+    clear(); show('Invito non valido', `${e.message}.`, 'Chiudi', closeSheet);
+  }
 }
 
 // ---------- pianificazione: dati del viaggio ----------
@@ -937,9 +1024,10 @@ function renderPlanForm(state) {
       ${f.kids.length ? `<div class="ages">${f.kids.map((a, i) => `<label>Età ${i + 1}<input class="in short" inputmode="numeric" data-age="${i}" value="${a ?? ''}" placeholder="0–17"></label>`).join('')}</div>` : ''}
       ${step('rooms', 'Camere', f.rooms, 1, f.adults)}</div>
     <div class="card"><h4 class="cardH">Orari</h4>${want('out', 'Andata')}${want('back', 'Ritorno')}</div>
-    ${PLAN.serverUrl(sv.url) && sv.code ? '' : `<div class="card warn"><p>Per cercare i prezzi serve il collegamento al server: inserisci indirizzo e codice nelle Preferenze.</p><button type="button" class="ghost" id="plServer">Apri le Preferenze</button></div>`}
+    ${PLAN.serverUrl(sv.url) && sv.code ? '' : `<div class="card warn"><p>Per cercare i prezzi serve il collegamento al server: apri il tuo link d’invito, oppure inserisci indirizzo e codice nelle Preferenze.</p><button type="button" class="ghost" id="plServer">Apri le Preferenze</button></div>`}
+    ${sv.nome ? `<p class="miss">${!waiting(sv) ? 'Puoi fare una pianificazione al mese: prima di cercare controlla date e viaggiatori.' : `Hai già usato la pianificazione di questo mese: la prossima è dal ${PLAN.longDate(sv.dal)}.${sv.quando + 864e5 > Date.now() ? ' Per un giorno puoi ripetere lo stesso viaggio, se qualche ricerca non è riuscita.' : ''}`}</p>` : ''}
     <button class="btn plan wide" id="plGo">Cerca le soluzioni</button>
-    <p class="note">Usa da 4 a 8 delle ricerche gratuite del mese su SerpApi (250). Rifare la stessa ricerca entro un giorno non ne consuma altre.</p>
+    ${sv.nome ? '' : '<p class="note">Usa da 4 a 8 delle ricerche gratuite del mese su SerpApi (250). Rifare la stessa ricerca entro un giorno non ne consuma altre.</p>'}
     </div>`);
   if (again) $('#page').scrollTop = y;
   $('#plCancel').onclick = () => { planRun++; closePage(); if (f.tripId) openViewer(f.tripId); else if (selected) renderPlaceSheet(); };
@@ -1001,20 +1089,35 @@ const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(()
 
 async function runPlan() {
   const run = ++planRun, f = pf, p = prefs(), h = home(), from = slimHome(h);
-  const party = PLAN.party(f.adults, f.kids), far = PLAN.dist(from.center, f.to.center) > PLAN.MAX_GROUND;
+  const party = PLAN.party(f.adults, f.kids), away = PLAN.dist(from.center, f.to.center), far = away > PLAN.MAX_GROUND;
   const t = { from, to: f.to, start: f.start, end: f.end, adults: f.adults, kids: f.kids, rooms: f.rooms, party, out: { ...f.out, date: f.start }, back: { ...f.back, date: f.end } };
   // luoghi noti per capire dove sono i turisti: di una città enorme (la prefettura di Tokyo) bastano i dintorni del centro
   const zone = !f.to.wide && POI.km2(f.to.bbox) > 5000 ? mainBbox(circle(f.to.center, 10)) : f.to.bbox;
   const steps = [['aereo', 'Voli'], ['treni', 'Treni'], ['bus', 'Autobus'], ['alloggi', 'Alloggi'], ['pasti', 'Ristoranti delle zone turistiche']], st = {};
   openPage(`<div class="bar"><button class="iconBtn" id="rnBack">Indietro</button><span class="t">${esc(from.name)} → ${esc(f.to.name)}</span><span style="width:60px"></span></div>
-    <h2 style="margin-top:14px">Cerco le soluzioni</h2><p class="sub">${esc(fmtRange(f.start, f.end))}. I treni possono richiedere anche un minuto.</p><div id="planSteps" aria-live="polite"></div>`);
+    <div id="planHead" style="margin-top:14px"><h2>Cerco le soluzioni</h2><p class="sub">${esc(fmtRange(f.start, f.end))}.${far ? '' : ' I treni possono richiedere anche un minuto.'}</p></div><div id="planSteps" aria-live="polite"></div>`);
   $('#rnBack').onclick = () => renderPlanForm();
   const alive = () => run === planRun && $('#planSteps');
   const draw = () => { if (alive()) $('#planSteps').innerHTML = steps.map(([k, name]) => `<div class="step ${st[k] ? st[k].ok ? 'ok' : 'no' : 'run'}"><span class="mark"></span><span><b>${name}</b>${st[k]?.err ? `<small>${esc(st[k].err)}</small>` : ''}</span></div>`).join(''); };
   const track = (k, work) => work().then(v => { st[k] = { ok: true }; return v; }, e => { if (!e.kind) console.error(k, e); st[k] = { err: e.kind ? e.message : 'Risposta inattesa dal servizio: riprova più tardi' }; return null; }).finally(draw);
   draw();
   let api; try { api = PLAN.client(server(), priceCache); } catch (e) { toast(e.message); renderPlanForm(); return; }
-  const tooFar = () => { throw Object.assign(new Error('Destinazione troppo lontana per arrivarci via terra'), { kind: 'inutile' }); };
+  const retry = () => {
+    $('#planSteps').insertAdjacentHTML('afterend', '<div class="row" style="margin-top:18px"><button class="btn plan" id="rnRetry">Riprova</button><button class="ghost" id="rnPrefs">Preferenze</button></div>');
+    $('#rnRetry').onclick = runPlan; $('#rnPrefs').onclick = () => openPrefs(() => renderPlanForm());
+  };
+  try { await api.begin([from.key, f.to.key, f.start, f.end, f.adults, f.kids.join('-'), f.rooms].join('|')); }
+  catch (e) {
+    if (!alive()) return;
+    if (e.kind !== 'rete') { // il server non fa partire la ricerca; senza rete, invece, si prova con i prezzi già in memoria
+      if (e.dal) conf.set('server', { ...server(), dal: e.dal });
+      $('#planHead').innerHTML = '<h2>Ricerca non disponibile</h2>'; $('#planSteps').innerHTML = `<p class="miss">${esc(e.message)}.</p>`;
+      if (!e.dal) retry();
+      return;
+    }
+  }
+  if (!alive()) return;
+  const tooFar = () => { throw Object.assign(new Error(`Sono ${Math.ceil(away)} km in linea d’aria: oltre ${PLAN.MAX_GROUND} km treni e autobus non si cercano`), { kind: 'inutile' }); };
   const [air, rail, coach, hotels, food] = await Promise.all([
     track('aereo', async () => { const l = await loadAirports(); t.air = PLAN.airports(l, from.center, f.to.center, p.aptKm); return PLAN.flights(api, t, p); }),
     track('treni', async () => far ? tooFar() : PLAN.trains(api, t)),
@@ -1022,13 +1125,10 @@ async function runPlan() {
     track('alloggi', () => PLAN.hotels(api, t, p)),
     track('pasti', async () => PLAN.food(api, t, p, await within(POI.load(zone, f.to.cc), 30e3).catch(() => null))),
   ]);
+  if (server().nome) checkServer().catch(() => { }); // aggiorna la data della prossima pianificazione
   if (!alive()) return;
   const ground = PLAN.groundOptions([rail, coach].filter(Boolean), t, p), modes = [...(air || []), ...ground].sort((a, b) => a.gen - b.gen);
-  if (!modes.length && !hotels) { // niente di utilizzabile: si resta qui, con i motivi
-    $('#planSteps').insertAdjacentHTML('afterend', '<div class="row" style="margin-top:18px"><button class="btn plan" id="rnRetry">Riprova</button><button class="ghost" id="rnPrefs">Preferenze</button></div>');
-    $('#rnRetry').onclick = runPlan; $('#rnPrefs').onclick = () => openPrefs(() => renderPlanForm());
-    return;
-  }
+  if (!modes.length && !hotels) { retry(); return; } // niente di utilizzabile: si resta qui, con i motivi
   const noTrain = rail && (rail.out.length || rail.back.length) ? '' : 'Trenitalia, Italo e OUIGO Spagna non hanno treni tra queste città';
   const none = {
     aereo: st.aereo.err, av: st.treni.err || noTrain || 'Nessun treno ad alta velocità sia all’andata sia al ritorno',
@@ -1151,4 +1251,6 @@ async function loadTrips() {
   renderMapTrips();
 }
 loadTrips();
+acceptInvite();
+addEventListener('hashchange', acceptInvite);
 }
