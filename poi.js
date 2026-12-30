@@ -157,8 +157,10 @@ UNION { ?i wdt:P585 ?x. BIND("f" AS ?k) BIND("E" AS ?v) } }`;
   // stazioni, strade, scuole, aziende e uffici entrano solo se turisticamente rilevanti
   function relevant(g, f, s, extra) {
     if (extra || f.has('T') || f.has('A')) return true;
-    if (g === 'strada' || g === 'locale') return s >= 5;
-    return f.has('H') && s >= 15;
+    if (g === 'strada') return s >= 4;
+    if (g === 'locale') return s >= 5;
+    // quasi ogni fermata ha la sua pagina in molte lingue: per le stazioni la soglia è più alta
+    return f.has('H') && s >= (g === 'stazione' || g === 'linea' ? 30 : 15);
   }
   function toItems(rows, tipi) {
     const raw = new Map();
