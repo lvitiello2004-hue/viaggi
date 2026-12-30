@@ -360,7 +360,7 @@ function openEditor(tripId, place) {
   const t = tripId && trips.find(x => x.id === tripId);
   draftOrig = t || null;
   draft = t ? upgradeTrip(clone(t)) : { id: uid(), title: place.name, place: { key: place.key, name: place.name, type: place.type, cc: place.cc, bbox: place.bbox, center: place.center }, start: '', end: '', stops: [], transports: [], created: Date.now() };
-  newPhotos = []; removedPhotos = []; addrResults = {};
+  newPhotos = []; removedPhotos = []; addrResults = {}; poiUI.clear();
   openStops = new Set(draft.stops.map(s => s.id));
   renderEditor();
 }
@@ -410,16 +410,93 @@ function stopEditorHTML(s, i) {
      <select class="in" data-s="${i}" data-k="lodgings" data-i="${j}" data-f="kind">${LODGING.map(o => `<option ${o === r.kind ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>${addrHTML('lodgings', r, i, j)}
      ${catsEditHTML('lodgings', r, path('lodgings', j))}<div class="tot">Totale <span class="badge">${total('lodgings', r)}/10</span></div></div>`).join(''))}
   ${sec('shops', 'Negozi interessanti', 'Negozio', s.shops.map((r, j) => `<div class="item">${x('shops', j)}${f('shops', j, 'name', r.name, 'Nome del negozio')}${f('shops', j, 'sells', r.sells, 'Cosa vende')}${addrHTML('shops', r, i, j)}</div>`).join(''))}
-  ${sec('places', 'Luoghi da visitare', 'Luogo', s.places.map((r, j) => `<div class="item">${x('places', j)}${f('places', j, 'name', r.name, 'Nome del luogo')}${addrHTML('places', r, i, j)}
+  ${sec('places', 'Luoghi da visitare', 'Luogo', poiHTML(s, i) + s.places.map((r, j) => `<div class="item">${x('places', j)}${f('places', j, 'name', r.name, 'Nome del luogo')}${addrHTML('places', r, i, j)}
      <div class="photos">${r.photos.map((ph, n) => `<div class="ph"><img data-ph="${esc(ph)}" alt=""><button class="x" data-delph="${n}" data-s="${i}" data-i="${j}" aria-label="Rimuovi foto">&times;</button></div>`).join('')}
      <label class="addPh">+ Foto<input type="file" accept="image/*" multiple data-s="${i}" data-i="${j}"></label></div></div>`).join(''))}
   <button class="ghost wide" data-delstop="${i}" style="margin-top:12px">Rimuovi tappa</button>
   </details>`;
 }
+// ---------- luoghi da visitare: ricerca nell'elenco della tappa ----------
+// stopId -> { q: testo, st: 'load' | 'ok' | 'err' | 'big', ix: indice, osm: null | 'load' | 'err' | risultati, osmQ }
+const poiUI = new Map();
+const poiOf = s => { let u = poiUI.get(s.id); if (!u) poiUI.set(s.id, u = { q: '', st: '', ix: null, osm: null, res: [] }); return u; };
+function poiHTML(s, i) {
+  return `<div class="poi"><input class="in" type="search" data-poiq="${i}" value="${esc(poiOf(s).q)}" placeholder="Cerca un luogo in ${esc(s.name)}" aria-label="Cerca un luogo da visitare in ${esc(s.name)}" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false">
+    <div data-poires="${esc(s.id)}" aria-live="polite">${poiResHTML(s, i)}</div></div>`;
+}
+function poiResHTML(s, i) {
+  const u = poiOf(s), q = u.q.trim();
+  if (q.length < 2) return u.st === 'load' ? `<p class="empty">Scarico i luoghi di ${esc(s.name)}…</p>` : '';
+  const row = (r, n, from) => `<button type="button" class="res" data-poipick="${n}" data-from="${from}" data-s="${i}"><b>${esc(r.n)}</b><small>${esc(r.d)}${r.alt ? ' · ' + esc(r.alt) : ''}${s.places.some(p => p.src && p.src === r.id) ? ' · già aggiunto' : ''}</small></button>`;
+  let h = '';
+  if (u.st === 'load') h += `<p class="empty">Scarico i luoghi di ${esc(s.name)}: serve solo la prima volta…</p>`;
+  else if (u.st === 'err') h += `<p class="empty">L’elenco dei luoghi non è raggiungibile adesso: ${u.wait ? `riprovo da solo tra ${u.wait < 1e5 ? 'un minuto' : u.wait / 6e4 + ' minuti'}` : 'riprova più tardi'}. Intanto puoi cercare su OpenStreetMap.</p>`;
+  else if (u.st === 'big') h += `<p class="empty">${esc(s.name)} è troppo grande per i suggerimenti: aggiungi come tappa una città, oppure cerca su OpenStreetMap.</p>`;
+  else if (u.st === 'ok') {
+    u.res = POI.search(u.ix, q);
+    h += u.res.map((r, n) => row(r, n, 'wd')).join('') || `<p class="empty">Nessun luogo trovato per “${esc(q)}”.</p>`;
+  }
+  if (u.osm === 'load') h += '<p class="empty">Cerco su OpenStreetMap…</p>';
+  else if (u.osm === 'err') h += '<p class="empty">OpenStreetMap non risponde, riprova tra un attimo.</p>';
+  else if (u.osm) h += `<p class="poiSrc">Da © OpenStreetMap</p>` + (u.osm.map((r, n) => row(r, n, 'osm')).join('') || '<p class="empty">Niente nemmeno su OpenStreetMap: con “+ Luogo” puoi scriverlo a mano.</p>');
+  if (!u.osm || u.osm === 'err') h += `<button type="button" class="ghost wide" data-poiosm="${i}">Non c’è? Cerca su OpenStreetMap</button>`;
+  return h;
+}
+function poiRefresh(s) {
+  const box = document.querySelector(`[data-poires="${CSS.escape(s.id)}"]`), i = draft ? draft.stops.indexOf(s) : -1;
+  if (box && i >= 0) box.innerHTML = poiResHTML(s, i);
+}
+async function poiLoad(s) {
+  const u = poiOf(s);
+  if (u.st === 'load' || u.st === 'ok' || u.st === 'big') return;
+  if (u.st === 'err' && Date.now() - u.errAt < (u.wait || 15 * 60e3) - 1000) return; // il servizio chiede di non insistere
+  u.st = 'load'; poiRefresh(s);
+  try {
+    const items = await POI.load(mainBbox(s.geom), draft.place.cc);
+    if (items) { u.ix = POI.buildIndex(items); u.st = 'ok'; } else u.st = 'big';
+  } catch {
+    // il servizio può chiedere di aspettare un minuto: si riprova da soli, sempre più di rado, finché il trip è aperto
+    u.st = 'err'; u.errAt = Date.now(); u.tries = (u.tries || 0) + 1;
+    u.wait = [65e3, 3 * 60e3, 15 * 60e3][u.tries - 1];
+    if (u.wait) setTimeout(() => { if (draft && draft.stops.includes(s) && poiUI.get(s.id) === u) poiLoad(s); }, u.wait);
+  }
+  poiRefresh(s);
+}
+async function poiOsm(s) {
+  const u = poiOf(s), text = u.q.trim(); if (!text) return;
+  u.osm = 'load'; poiRefresh(s);
+  const b = mainBbox(s.geom), m = .02;
+  let out;
+  try {
+    let res = await nominatim({ q: text, limit: 6, polygon_geojson: 0, viewbox: `${b[0] - m},${b[3] + m},${b[2] + m},${b[1] - m}`, bounded: 1 });
+    if (!res.length) res = await nominatim({ q: `${text}, ${s.name}`, limit: 6, polygon_geojson: 0 });
+    out = res.map(r => ({ id: 'osm:' + r.osm_type + ':' + r.osm_id, n: r.name || r.display_name.split(',')[0], d: (TYPE_IT[r.type] || TYPE_IT[r.addresstype] ? (TYPE_IT[r.type] || TYPE_IT[r.addresstype]) + ' · ' : '') + r.display_name, c: [+r.lon, +r.lat], address: r.display_name }));
+  } catch { out = 'err'; }
+  if (u.q.trim() !== text) return; // nel frattempo il testo è cambiato
+  u.osm = out; poiRefresh(s);
+}
+function poiPick(s, r) {
+  if (s.places.some(p => p.src && p.src === r.id)) { toast('Questo luogo c’è già'); return; }
+  s.places.push({ id: uid(), name: r.n, address: r.address || '', loc: r.c, photos: [], src: r.id });
+  const u = poiOf(s); u.q = ''; u.osm = null;
+  renderEditorKeepScroll();
+  toast(`Luogo aggiunto: ${r.n}`);
+}
+$('#pageBody').addEventListener('focusin', e => {
+  const i = e.target.dataset?.poiq;
+  if (draft && i != null) poiLoad(draft.stops[+i]);
+});
+
 // eventi dell'editor (delegati)
 $('#pageBody').addEventListener('input', e => {
   if (!draft) return;
   const el = e.target;
+  if (el.dataset.poiq != null) {
+    const s = draft.stops[+el.dataset.poiq], u = poiOf(s);
+    u.q = el.value; u.osm = null;
+    poiLoad(s); poiRefresh(s);
+    return;
+  }
   if (el.id === 'edTitle') draft.title = el.value;
   else if (el.id === 'edStart') draft.start = el.value;
   else if (el.id === 'edEnd') draft.end = el.value;
@@ -427,7 +504,8 @@ $('#pageBody').addEventListener('input', e => {
   else if (el.dataset.f) {
     const item = draft.stops[+el.dataset.s][el.dataset.k][+el.dataset.i];
     item[el.dataset.f] = el.value;
-    if (el.dataset.f === 'address') item.loc = null; // indirizzo cambiato: la posizione va ritrovata
+    // indirizzo cambiato: la posizione va ritrovata, tranne quando arriva già dall'elenco dei luoghi
+    if (el.dataset.f === 'address' && !item.src) item.loc = null;
   }
 });
 $('#pageBody').addEventListener('change', async e => {
@@ -464,6 +542,8 @@ $('#pageBody').addEventListener('click', async e => {
   if (ds.addtr) { draft.transports.push({ id: uid(), type: '', note: '', score: 0 }); return renderEditorKeepScroll(); }
   if (ds.deltr) { draft.transports.splice(+ds.deltr, 1); return renderEditorKeepScroll(); }
   if (ds.trscore) { draft.transports[+ds.tr].score = +ds.trscore; return renderEditorKeepScroll(); }
+  if (ds.poiosm) return poiOsm(draft.stops[+ds.poiosm]);
+  if (ds.poipick) { const s = draft.stops[+ds.s], u = poiOf(s); return poiPick(s, (ds.from === 'osm' ? u.osm : u.res)[+ds.poipick]); }
   if (ds.findaddr) return findAddress(draft.stops[+ds.s], item());
   if (ds.pickaddr) {
     const it = item(), r = addrResults[it.id][+ds.pickaddr];
@@ -499,7 +579,7 @@ $('#pageBody').addEventListener('click', async e => {
     toast(`Tappa aggiunta: ${s.name}`);
   }
 });
-$('#pageBody').addEventListener('keydown', e => { if (e.target.id === 'stopQ' && e.key === 'Enter') { e.preventDefault(); searchStop(); } });
+$('#pageBody').addEventListener('keydown', e => { if (e.target.dataset?.poiq != null && e.key === 'Enter') { e.preventDefault(); e.target.blur(); return; } if (e.target.id === 'stopQ' && e.key === 'Enter') { e.preventDefault(); searchStop(); } });
 function renderEditorKeepScroll() { const y = $('#page').scrollTop; renderEditor(); $('#page').scrollTop = y; }
 
 // cerca l'indirizzo dentro la tappa (se non lo trova lì, prova aggiungendo il nome della tappa)

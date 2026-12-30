@@ -130,3 +130,10 @@ input[type=date].in{min-height:46px}
 .maplibregl-popup-content small{display:block;color:var(--muted);margin-top:2px}
 .maplibregl-popup-content .pv{color:var(--star);font-weight:600}
 .maplibregl-popup-tip{border-top-color:var(--panel)!important;border-bottom-color:var(--panel)!important}
+/* ricerca dei luoghi da visitare */
+.poi{margin:6px 0 10px}
+.poi .res{padding:11px 4px;min-height:48px}
+.poi .res:active{background:var(--panel2)}
+.poi .ghost{margin-top:8px;min-height:44px;font-size:14px}
+.poiSrc{color:var(--muted);font-size:12px;margin:10px 0 0}
+.poi input[type=search]{-webkit-appearance:none;appearance:none}
