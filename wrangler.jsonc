@@ -5,5 +5,8 @@
   "main": "server/worker.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
-  "keep_vars": true
+  "keep_vars": true,
+  // archivio degli utenti invitati e delle loro pianificazioni (compreso nel piano gratuito)
+  "durable_objects": { "bindings": [{ "name": "REGISTRO", "class_name": "Registro" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Registro"] }]
 }

@@ -1,9 +1,16 @@
 // Prova di server/worker.js con servizi finti (nessuna ricerca vera): node tools/prova-server.mjs
 import A from 'node:assert';
-import worker from '../server/worker.js';
+import worker, { Registro } from '../server/worker.js';
 let n = 0; const eq = (a, b, m) => { n++; A.deepStrictEqual(a, b, m); };
 const KEY = 'chiave-finta-0123456789', TOKEN = 'token-finto-987654', CODE = 'codice-di-prova-123', SITE = 'https://lvitiello2004-hue.github.io';
 const ENV = { CODICE: CODE, SERPAPI_KEY: KEY, APIFY_TOKEN: TOKEN };
+// il Registro vero, con una memoria finta al posto di quella di Cloudflare
+const registry = env => {
+  const m = new Map(), copy = x => x === undefined ? x : structuredClone(x);
+  const storage = { get: async k => copy(m.get(k)), put: async (k, v) => { m.set(k, copy(v)); }, delete: async k => m.delete(k), list: async ({ prefix }) => new Map([...m].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k, copy(v)])) };
+  const o = new Registro({ storage }, env);
+  return { idFromName: x => x, get: () => ({ fetch: (u, i) => o.fetch(new Request(u, i)) }) };
+};
 let sent = [], answer;   // richieste partite verso i servizi, e come rispondono
 globalThis.fetch = async (url, o = {}) => { sent.push({ url: new URL(url), ...o }); return answer(String(url)); };
 const go = (path, { method = 'GET', code = CODE, origin = SITE, body, env = ENV } = {}) => {
@@ -30,9 +37,9 @@ eq(await got(await go('/cerca?engine=booking&q=x', { env: { ...ENV, SERPAPI_KEY:
 
 // ---------- stato: solo numeri, mai chiavi o email ----------
 answer = u => Response.json(u.includes('serpapi') ? { api_key: KEY, account_email: 'qualcuno@example.com', total_searches_left: 241 } : { data: { current: { monthlyUsageUsd: .37 }, limits: { maxMonthlyUsageUsd: 5 } } });
-eq(await got(await go('/stato')), [200, { serpapi: { ok: true, restano: 241 }, apify: { ok: true, usati: .37, massimo: 5 } }]);
-answer = () => new Response('{}', { status: 401 }); eq(await got(await go('/stato')), [200, { serpapi: { ok: false, motivo: 'chiave' }, apify: { ok: false, motivo: 'chiave' } }]);
-eq(await got(await go('/stato', { env: { CODICE: CODE } })), [200, { serpapi: { ok: false, motivo: 'manca' }, apify: { ok: false, motivo: 'manca' } }]);
+eq(await got(await go('/stato')), [200, { proprietario: true, serpapi: { ok: true, restano: 241 }, apify: { ok: true, usati: .37, massimo: 5 } }]);
+answer = () => new Response('{}', { status: 401 }); eq(await got(await go('/stato')), [200, { proprietario: true, serpapi: { ok: false, motivo: 'chiave' }, apify: { ok: false, motivo: 'chiave' } }]);
+eq(await got(await go('/stato', { env: { CODICE: CODE } })), [200, { proprietario: true, serpapi: { ok: false, motivo: 'manca' }, apify: { ok: false, motivo: 'manca' } }]);
 
 // ---------- treni e autobus ----------
 const trip = { from: 'Naples', fromCc: 'IT', to: 'Milan', toCc: 'IT', date: '2027-02-26', returnDate: '2027-02-28', adults: 3 }, rows = [{ operator: 'Italo' }];
@@ -52,6 +59,53 @@ eq([...await got(await go('/corsa?id=corsa12345')), sent[0].url.pathname], [200,
 for (const [status, items, res] of [['SUCCEEDED', rows, [200, rows]], ['SUCCEEDED', [], [200, []]], ['TIMED-OUT', rows, [200, rows]], ['TIMED-OUT', [], [502, { errore: 'apify', stato: 408 }]], ['FAILED', [], [502, { errore: 'apify', stato: 500 }]]]) { answer = run(status, items); eq(await got(await go('/corsa?id=corsa12345')), res, status); }
 for (const id of ['', '../acts', 'a/b', 'corsa12345%2F..%2F..%2Fusers%2Fme', 'x'.repeat(41)]) eq([(await go('/corsa?id=' + id)).status, sent.length], [400, 0], id);
 answer = () => new Response('finito', { status: 402 }); eq(await got(await go('/treni', { method: 'POST', body: trip })), [502, { errore: 'apify', stato: 402, messaggio: 'finito' }]);
+
+// ---------- utenti invitati: una pianificazione al mese a testa ----------
+eq(['2026-12-30T21:00Z', '2027-01-31T08:00Z', '2027-01-30T08:00Z', '2028-02-29T08:00Z', '2027-02-28T23:59Z'].map(x => new Date(Registro.monthAfter(Date.parse(x))).toISOString().slice(0, 16)),
+  ['2027-01-30T00:00', '2027-02-28T00:00', '2027-02-28T00:00', '2028-03-29T00:00', '2027-03-28T00:00']);
+let left = 250, used = 0, now = Date.parse('2026-12-31T10:00Z'); const clock = Date.now; Date.now = () => now;
+const services = u => u.includes('account.json') ? Response.json({ total_searches_left: left }) : u.includes('/me/limits') ? Response.json({ data: { current: { monthlyUsageUsd: used }, limits: { maxMonthlyUsageUsd: 5 } } })
+  : u.includes('serpapi') ? Response.json({ best_flights: [] }) : run('SUCCEEDED')(u);
+const env = { ...ENV }; env.REGISTRO = registry(env); answer = services;
+const as = (code, path, method = 'GET', body) => go(path, { method, body, code, env }).then(got), begin = (code, viaggio) => as(code, '/pianifica', 'POST', { viaggio });
+const find = (engine, q = 1) => `/cerca?engine=${engine}&q=${q}&departure_id=N${q}`, no = errore => [403, { errore }];
+eq(await begin(CODE, 'Napoli|Bilbao'), [200, { ok: true }]); eq(await begin(CODE, 'Napoli|Londra'), [200, { ok: true }]);   // il proprietario non ha limiti
+for (const nome of [undefined, '', '   ', 5, 'x'.repeat(41)]) eq(await as(CODE, '/inviti', 'POST', { nome }), [400, { errore: 'dati' }], String(nome));
+const [anna, marco] = [(await as(CODE, '/inviti', 'POST', { nome: ' Anna ' }))[1], (await as(CODE, '/inviti', 'POST', { nome: 'Marco' }))[1]].map(x => { eq(/^[a-z2-9]{16}$/.test(x.codice), true); return x.codice; });
+const list = async () => (await as(CODE, '/inviti'))[1].map(x => [x.nome, x.quando, x.dal]);
+eq(await list(), [['Anna', null, null], ['Marco', null, null]]);
+for (const [path, method, body] of [['/inviti'], ['/inviti', 'POST', { nome: 'Altri' }], ['/inviti?codice=' + marco, 'DELETE']]) eq(await as(anna, path, method, body), no('riservato'), method);
+eq([...await as(anna, '/stato'), sent.length], [200, { utente: { nome: 'Anna', quando: null, dal: null } }, 0]);   // niente numeri del proprietario
+eq(await as('abcdefgh23456789', '/stato'), [401, { errore: 'invito' }]); eq(await go('/stato', { code: anna }).then(got), [502, { errore: 'servizio' }]);
+eq([...await as(anna, find('google_flights')), sent.length], [...no('non_iniziata'), 0]);   // senza iniziare una pianificazione non si cerca nulla
+for (const v of [undefined, '', 7, 'x'.repeat(301)]) eq(await begin(anna, v), [400, { errore: 'dati' }]);
+eq(await begin(anna, 'Napoli|Bilbao'), [200, { ok: true }]);
+answer = () => new Response('guasto', { status: 500 }); eq((await as(anna, find('google_flights')))[0], 502); answer = () => { throw new TypeError('rete'); }; eq(await as(anna, find('google_flights')), [502, { errore: 'servizio' }]); answer = services;
+eq(await begin(anna, 'Napoli|Londra'), [200, { ok: true }]);   // finché nessuna ricerca riesce, la pianificazione non è consumata
+const start = now, dal = Date.parse('2027-01-31T00:00Z'); eq((await as(anna, find('google_flights')))[0], 200);
+eq(await begin(anna, 'Napoli|Bilbao'), [403, { errore: 'limite', dal }]); eq(await begin(anna, 'Napoli|Londra'), [200, { ok: true }]);   // lo stesso viaggio si può ripetere
+eq([await as(anna, '/stato'), await list()], [[200, { utente: { nome: 'Anna', quando: now, dal } }], [['Anna', now, dal], ['Marco', null, null]]]);
+eq((await as(anna, find('google_flights')))[0], 200); eq((await as(anna, find('google_flights', 2)))[0], 200); eq((await as(anna, find('google_flights', 2)))[0], 200);   // identiche entro un'ora: gratuite
+answer = () => new Response('guasto', { status: 500 }); eq((await as(anna, find('google_flights', 2)))[0], 502); answer = services; eq(await as(anna, find('google_flights', 3)), no('ripetuta'));   // se fallisce una ripetizione non si restituisce nulla
+const many = async (engine, n) => (await Promise.all([...Array(n)].map((_, i) => as(anna, find(engine, i))))).filter(x => x[0] === 200).length;
+eq([await many('booking', 10), await many('google_maps', 10)], [4, 2]);   // con i 2 voli fanno 8, anche se partono tutte insieme
+for (const p of ['/treni', '/autobus']) eq([(await as(anna, p, 'POST', trip))[0], (await as(anna, p, 'POST', trip))[0], await as(anna, p, 'POST', trip)], [200, 200, no('ripetuta')]);
+eq((await as(anna, '/corsa?id=corsa12345'))[0], 200);
+now = start + 3600e3; eq(await as(anna, find('google_flights')), no('ripetuta'));   // dopo un'ora SerpApi la farebbe pagare di nuovo
+now = start + 864e5 - 1; eq(await begin(anna, 'Napoli|Londra'), [200, { ok: true }]); now++; eq(await begin(anna, 'Napoli|Londra'), [403, { errore: 'limite', dal }]);
+now = start + 2 * 864e5; eq(await as(anna, find('booking', 99)), no('non_iniziata')); now = dal - 1; eq((await begin(anna, 'Napoli|Londra'))[0], 403);
+now = dal; eq([(await as(anna, '/stato'))[1].utente.dal, (await list())[0]], [null, ['Anna', start, null]]); eq([await begin(anna, 'Napoli|Bilbao'), await as(anna, find('google_flights'))], [[200, { ok: true }], [200, { best_flights: [] }]]);
+left = 57; eq(await begin(marco, 'Roma|Parigi'), no('riserva')); eq(await begin(CODE, 'Roma|Parigi'), [200, { ok: true }]);   // le ultime 50 ricerche restano al proprietario
+left = 58; used = 4.2; eq(await begin(marco, 'Roma|Parigi'), [200, { ok: true }]); eq([(await as(marco, find('booking')))[0], await as(marco, '/treni', 'POST', trip), await as(marco, '/autobus', 'POST', trip)], [200, no('riserva_apify'), no('riserva_apify')]);
+eq([await as(CODE, '/inviti?codice=' + marco, 'DELETE'), await as(marco, '/stato'), (await list()).length, await as(CODE, '/inviti?codice=' + marco, 'DELETE')], [[200, { ok: true }], [401, { errore: 'invito' }], 1, [200, { ok: false }]]);
+// 25 persone usano al massimo 200 ricerche: la numero 26 non parte
+left = 250; let ok = 0; answer = u => { if (u.includes('search.json')) left--; return services(u); };
+for (let i = 0; i < 27; i++) {
+  const { codice } = (await as(CODE, '/inviti', 'POST', { nome: 'P' + i }))[1]; if ((await begin(codice, 'x|' + i))[0] === 200) ok++;
+  for (const [e, n] of [['google_flights', 5], ['booking', 9], ['google_maps', 5]]) for (let j = 0; j < n; j++) await as(codice, find(e, i + '-' + j));
+}
+eq([ok, left], [25, 50]); answer = services;
+Date.now = clock;
 
 // ---------- il resto ----------
 answer = () => { throw new TypeError('rete'); }; eq(await got(await go('/cambi')), [502, { errore: 'servizio' }]);

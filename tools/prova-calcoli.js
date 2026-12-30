@@ -115,5 +115,15 @@ eq(['viaggi.x.workers.dev', 'https://viaggi.x.workers.dev/', 'http://viaggi.x.wo
   next = () => R({ corsa: 'abc12345' }); await fails(c.ground('treni', { a: 2 }), /troppo tempo/);
   next = () => R([{ error: 'OPERATOR_ERROR' }]); await fails(P.trains(c, trip), /Trenitalia e Italo/);
   A.throws(() => P.client({ url: '', code: '' }), /collegamento/);
+
+  // treni e autobus: Milano-Bilbao sì, Napoli-Bilbao no
+  const [napoli, milano, bilbao] = [[14.2488, 40.8359], [9.1896, 45.4642], [-2.9350, 43.2630]]; eq([[milano, bilbao], [napoli, milano], [napoli, bilbao]].map(([a, b]) => P.dist(a, b) <= P.MAX_GROUND), [true, true, false]);
+
+  // ---------- utenti invitati ----------
+  hits.length = 0; next = () => R({ ok: true }); await c.begin('a|b'); await c.invites(); await c.invite('Anna'); await c.uninvite('abc');
+  eq(hits.map(([u, o]) => [o.method, u, o.body]), [['POST', '/pianifica', '{"viaggio":"a|b"}'], ['GET', '/inviti', undefined], ['POST', '/inviti', '{"nome":"Anna"}'], ['DELETE', '/inviti?codice=abc', undefined]]);
+  const dal = Date.parse('2027-01-30T00:00Z'); next = () => R({ errore: 'limite', dal }, 403);
+  await c.begin('a|b').then(() => A.fail(), e => eq([e.kind, e.code, e.dal, e.message], ['servizio', 'limite', dal, 'Hai già usato la pianificazione di questo mese: la prossima è dal 30 gennaio 2027']));
+  for (const [x, re] of [['invito', /non è più valido/], ['riserva', /sono finite/], ['riserva_apify', /treni e autobus/], ['ripetuta', /preferenze di prima/], ['non_iniziata', /scaduta/], ['riservato', /gestisce il server/]]) { next = () => R({ errore: x }, 403); await fails(c.state(), re); }
   console.log(`${n} controlli superati`);
 })().catch(e => { console.error(e); process.exit(1); });
