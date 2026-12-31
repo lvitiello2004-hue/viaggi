@@ -126,9 +126,9 @@ const SIGHTS = (({ dist, currencyOf, CODES }, { tokens }) => {
   // la voce della guida che parla dello stesso luogo: stesso codice Wikidata (o quello di un luogo con lo stesso biglietto), stesso nome, oppure nello stesso punto un nome in parte uguale
   // ("Palazzo del Bargello" e "Bargello"). Per piazze, strade, quartieri e chiese no: Piazza del Duomo non è il Duomo, e il suo biglietto non serve
   const CHURCH = /^(cattedrale|basilica|chiesa)$/i, bag = n => [...new Set(tokens(n))].sort();
+  const same = (a, b) => a.length === b.length && a.every((w, i) => w === b[i]), inside = (a, b) => a.length && b.length && (a.every(w => b.includes(w)) || b.every(w => a.includes(w)));
   function match(s, list) {
-    const far = l => s.c && l.c ? dist(s.c, l.c) : null, names = [s.n, ...(s.a || [])].map(bag), same = (a, b) => a.length === b.length && a.every((w, i) => w === b[i]);
-    const inside = (a, b) => a.length && (a.every(w => b.includes(w)) || b.every(w => a.includes(w)));
+    const far = l => s.c && l.c ? dist(s.c, l.c) : null, names = [s.n, ...(s.a || [])].map(bag);
     const by = test => list.filter(l => [l.n, l.x].filter(Boolean).some(n => names.some(m => test(m, bag(n)))));
     const one = kin(s.id), hit = [list.filter(l => l.w && one.includes(l.w)), by(same).filter(l => far(l) == null || far(l) < 1), OPEN.test(s.d) || CHURCH.test(s.d) ? [] : by(inside).filter(l => far(l) != null && far(l) < .2)].find(l => l.length) || [];
     return hit.sort((a, b) => b.e.localeCompare(a.e) || (b.w === s.id) - (a.w === s.id) || one.indexOf(a.w) - one.indexOf(b.w))[0]; // la più recente
@@ -155,6 +155,38 @@ const SIGHTS = (({ dist, currencyOf, CODES }, { tokens }) => {
     return r && spend() ? read((await api.search({ ...q, place_id: r.place_id }, 30, true)).place_results) : null;
   }
 
+  // ---------- indirizzo e posizione, da OpenStreetMap ----------
+  const roadOf = a => [a?.road, a?.square, a?.pedestrian, a?.footway, a?.path].find(x => x && /\p{L}.*\p{L}/u.test(x)) || ''; // a volte la via è "-1", o un piano: "1F"
+  function street(a = {}) {
+    const road = roadOf(a), city = a.city || a.town || a.village || a.municipality || a.county || a.country || '';
+    return [road ? [road.split(';')[0], (a.house_number || '').replace(/;/g, '/')].filter(Boolean).join(' ') : a.quarter || a.neighbourhood || a.suburb || '', [a.postcode, city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  }
+  // ask(parametri, 'search' | 'reverse') interroga Nominatim. Il luogo si cerca per nome attorno al suo punto: vale quello con lo stesso codice Wikidata.
+  // Quelli scritti a mano non hanno un punto: si cercano in città e, se non esce un luogo noto con quel nome, anche nei dintorni (Pompei da Napoli, Versailles da Parigi).
+  // Senza una via (i parchi) si prende quella più vicina. Restituisce { addr, c }, con addr '' se il luogo non si trova
+  async function locate(s, to, ask) {
+    const near = ([lon, lat], d) => ask({ polygon_geojson: 0, extratags: 1, limit: 10, q: s.n, bounded: 1, viewbox: [lon - d, lat + d, lon + d, lat - d].map(x => x.toFixed(4)).join() });
+    const pick = (list, score) => list.map(r => ({ r, v: score(r) })).filter(x => x.v >= 0).sort((a, b) => b.v - a.v)[0]?.r;
+    const names = r => [r.name, ...Object.values(r.namedetails || {})].filter(Boolean).map(bag), me = bag(s.n), exact = r => names(r).some(n => same(me, n));
+    const known = r => !/^(highway|railway|place|boundary|landuse)$/.test(r.category); // un luogo da visitare, non una strada, una fermata o un quartiere
+    let hit;
+    if (s.c) {
+      const list = await near(s.c, .004); hit = pick(list, r => 2 * (r.extratags?.wikidata === s.id) + known(r) + .5 * !!roadOf(r.address));
+      if (hit && !roadOf(hit.address)) hit = list.find(r => r.category !== 'railway' && roadOf(r.address)) || hit; // la Galleria è anche una via con quel nome
+    } else {
+      // conta quanto è noto, se il nome è proprio quello, se è un luogo da visitare e quanto è lontano
+      const far = r => Math.hypot(r.lon - to.center[0], r.lat - to.center[1]);
+      const score = r => names(r).some(n => inside(me, n)) ? 5 + 2 * (r.importance || 0) + .3 * exact(r) + .3 * known(r) - far(r) : -1;
+      const list = await near(to.center, to.wide ? 1.5 : .15); hit = pick(list, score);
+      if (!to.wide && !(hit && exact(hit) && hit.importance > .3)) hit = pick([...list, ...await near(to.center, 1)], score);
+      if (!hit) return { addr: '', c: null };
+    }
+    const c = s.c || [+hit.lon, +hit.lat];
+    return { addr: street(roadOf(hit?.address) ? hit.address : { ...hit?.address, ...(await ask({ lat: c[1], lon: c[0], zoom: 17 }, 'reverse')).address }), c };
+  }
+  // apre il luogo in Google Maps: sul telefono nell’app, se c’è. Per quelli scritti a mano decide Google dal nome
+  const mapsLink = (s, to) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(`${s.n}, ${!s.id.startsWith('mano:') && s.addr || to.name}`);
+
   // ---------- tutte insieme ----------
   // sights: [{ id, n: nome, a: altri nomi, d: tipo, c: [lon, lat], s: notorietà }]; quelle con src 'tuo' hanno già il prezzo scritto dall'utente
   // restituisce { list: le stesse con price (€ a persona, null = non trovato), src, year, link, who; ok: ha risposto almeno una fonte }
@@ -172,7 +204,7 @@ const SIGHTS = (({ dist, currencyOf, CODES }, { tokens }) => {
     for (const p of spots) try { list.push(...await guide(p, cache, fetcher)); ok = true; } catch { }
     const out = await Promise.all(sights.map(async s => {
       if (s.src === 'tuo') return { ...s };
-      const base = { id: s.id, n: s.n, a: s.a || [], d: s.d || '', c: s.c || null, s: s.s || 0 }, l = match(s, list), x = l && parsePrice(l.p, local), v = x && await euro(x.value, x.currency);
+      const base = { id: s.id, n: s.n, a: s.a || [], d: s.d || '', c: s.c || null, s: s.s || 0, ...(s.addr != null && { addr: s.addr }) }, l = match(s, list), x = l && parsePrice(l.p, local), v = x && await euro(x.value, x.currency);
       return v == null ? { ...base, price: null, src: '' } : { ...base, price: v, src: 'wikivoyage', year: +l.e.slice(0, 4) || null, link: `${WIKI}wiki/${encodeURIComponent(l.g.replace(/ /g, '_'))}`, l, old: !l.e || Date.now() - Date.parse(l.e) > OLD };
     }));
     // prima quelle senza prezzo, dopo le altre quelle spesso gratis, poi quelle con un prezzo vecchio (un ingresso gratis di solito resta gratis); tra loro le più note
@@ -196,6 +228,6 @@ const SIGHTS = (({ dist, currencyOf, CODES }, { tokens }) => {
       for (const y of out) if (y !== x && y.src !== 'tuo' && y.src !== 'compreso' && (kin(x.id).includes(y.id) || (x.l && x.l === y.l))) Object.assign(y, { price: 0, src: 'compreso', who: x.n, year: null, link: '' });
     return { list: out.map(({ old, l, ...x }) => x), ok: ok || !ask.length };
   }
-  return { MAX, MAPS, famous, parsePrice, listings, guide, match, ticket, prices };
+  return { MAX, MAPS, famous, parsePrice, listings, guide, match, ticket, street, locate, mapsLink, prices };
 })(typeof module === 'undefined' ? PLAN : require('./plan.js'), typeof module === 'undefined' ? POI : require('./poi.js'));
 if (typeof module !== 'undefined') module.exports = SIGHTS;

@@ -65,11 +65,10 @@ function areaGeom(r) {
 
 // ---------- ricerca (Nominatim / OpenStreetMap) ----------
 let lastQ = 0;
-async function nominatim(params) {
-  const wait = 1100 - (Date.now() - lastQ);
+async function nominatim(params, what = 'search') {
+  const wait = lastQ + 1100 - Date.now(); lastQ = Math.max(Date.now(), lastQ + 1100); // al massimo una al secondo, anche se ne partono più insieme
   if (wait > 0) await new Promise(r => setTimeout(r, wait));
-  lastQ = Date.now();
-  const u = new URL('https://nominatim.openstreetmap.org/search');
+  const u = new URL('https://nominatim.openstreetmap.org/' + what);
   const p = { format: 'jsonv2', addressdetails: 1, polygon_geojson: 1, polygon_threshold: 0.001, namedetails: 1, 'accept-language': 'it', limit: 8, ...params };
   for (const k in p) u.searchParams.set(k, p[k]);
   const r = await fetch(u);
@@ -170,12 +169,16 @@ map.on('load', () => {
   map.addSource('pois', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'poi-hotel', type: 'circle', source: 'pois', minzoom: 14, filter: ['==', ['get', 'k'], 'lodgings'], paint: { 'circle-color': '#ff8c1a', 'circle-radius': 8, 'circle-stroke-color': '#2a1400', 'circle-stroke-width': 2 } });
   map.addLayer({ id: 'poi-rest', type: 'symbol', source: 'pois', minzoom: 14, filter: ['==', ['get', 'k'], 'restaurants'], layout: { 'icon-image': 'best-star', 'icon-allow-overlap': true, 'icon-size': 1 } });
-  for (const id of ['stops-fill', 'stops-dot', 'stops-label', 'poi-rest', 'poi-hotel']) {
+  // attrazioni da visitare del viaggio aperto per ultimo, viola come nella torta
+  map.addSource('sights', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'sights-dot', type: 'circle', source: 'sights', minzoom: 8, paint: { 'circle-color': SLICE.attrazioni, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 5, 13, 8], 'circle-stroke-color': '#efeaff', 'circle-stroke-width': 1.5 } });
+  map.addLayer({ id: 'sights-label', type: 'symbol', source: 'sights', minzoom: 11, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-offset': [0, 1], 'text-anchor': 'top', 'text-max-width': 9 }, paint: { 'text-color': '#d3c9ff', 'text-halo-color': '#130c26', 'text-halo-width': 1.8 } });
+  for (const id of ['stops-fill', 'stops-dot', 'stops-label', 'poi-rest', 'poi-hotel', 'sights-dot', 'sights-label']) {
     map.on('mouseenter', id, () => map.getCanvas().style.cursor = 'pointer');
     map.on('mouseleave', id, () => map.getCanvas().style.cursor = '');
   }
   mapReady = true;
-  renderMapTrips(); renderHome();
+  renderMapTrips(); renderHome(); drawSights();
 });
 
 function starImage() {
@@ -187,13 +190,14 @@ function starImage() {
 }
 let popup;
 map.on('click', e => {
-  const poi = map.queryRenderedFeatures(e.point, { layers: ['poi-rest', 'poi-hotel'].filter(l => map.getLayer(l)) })[0];
+  const poi = map.queryRenderedFeatures(e.point, { layers: ['sights-dot', 'sights-label', 'poi-rest', 'poi-hotel'].filter(l => map.getLayer(l)) })[0];
   if (poi) {
     const p = poi.properties, box = document.createElement('div');
     const b = document.createElement('b'); b.textContent = p.name; box.append(b);
     const v = document.createElement('div'); v.className = 'pv';
-    v.textContent = p.k === 'restaurants' ? `Ristorante · ${num(p.total)}/5 stelle` : `${p.kind} · ${p.total}/10`; box.append(v);
+    v.textContent = p.k === 'sight' ? p.cost : p.k === 'restaurants' ? `Ristorante · ${num(p.total)}/5 stelle` : `${p.kind} · ${p.total}/10`; box.append(v);
     if (p.address) { const a = document.createElement('small'); a.textContent = p.address; box.append(a); }
+    if (p.k === 'sight') { const a = document.createElement('a'); a.href = p.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Apri in Google Maps'; box.append(a); }
     popup?.remove(); popup = new maplibregl.Popup({ offset: 14, closeButton: false, maxWidth: '260px' }).setLngLat(poi.geometry.coordinates).setDOMContent(box).addTo(map);
     return;
   }
@@ -221,6 +225,38 @@ function renderMapTrips() {
   map.getSource('stops').setData({ type: 'FeatureCollection', features: polys });
   map.getSource('pois').setData({ type: 'FeatureCollection', features: bestPois() });
   map.getSource('stopPts').setData({ type: 'FeatureCollection', features: pts });
+}
+
+// le attrazioni restano sulla mappa finché non si apre un altro viaggio
+let shown = '';
+function drawSights() {
+  if (!mapReady) return;
+  const p = trips.find(t => t.id === shown)?.plan, list = (p?.sights || []).filter(s => s.c);
+  map.getSource('sights').setData({ type: 'FeatureCollection', features: list.map(s => ({ type: 'Feature', geometry: { type: 'Point', coordinates: s.c }, properties: { k: 'sight', name: s.n, address: s.addr || '', link: SIGHTS.mapsLink(s, p.to), cost: ticketText(s) } })) });
+}
+const ticketText = s => s.price == null ? 'Prezzo del biglietto non trovato' : s.src === 'compreso' ? `Compreso nel biglietto di ${s.who}` : s.price ? `Biglietto ${cents(s.price)}` : 'Ingresso gratis';
+function fitSights(t) {
+  const at = t.plan.sights.map(s => s.c).filter(Boolean), lon = at.map(c => c[0]), lat = at.map(c => c[1]);
+  map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: { top: 100, bottom: 70, left: 60, right: 60 }, duration: 1400, maxZoom: 15.5 });
+}
+// indirizzo e posizione delle attrazioni di un viaggio salvato: si cercano la prima volta che si apre, una alla volta, e restano nel viaggio
+const seeking = new Set();
+async function findSights(id) {
+  const now = sid => { const t = trips.find(x => x.id === id), s = t?.plan?.sights?.find(x => x.id === sid); return s && { t, s }; }; // il viaggio può cambiare mentre si cerca
+  const left = () => (trips.find(x => x.id === id)?.plan?.sights || []).filter(s => s.addr == null).map(s => s.id);
+  if (seeking.has(id) || !left().length) return;
+  seeking.add(id);
+  let bad = 0;
+  for (let again = 0; again < 2 && bad < 3; again++) for (const sid of left()) {
+    const a = now(sid); if (!a || bad > 2) continue; // tre rifiuti di fila: si riprova alla prossima apertura
+    try {
+      const found = await SIGHTS.locate(a.s, a.t.plan.to, nominatim), put = t => { const s = t.plan?.sights?.find(x => x.id === sid); return s && Object.assign(s, found); }; bad = 0;
+      DB.patchTrip(id, put).catch(() => {}); const t = trips.find(x => x.id === id), s = t && put(t); // si salva a parte: intanto il viaggio può essere stato modificato
+      if (s) { drawPlace(s, t); if (shown === id) drawSights(); }
+    } catch { bad++; }
+  }
+  seeking.delete(id);
+  for (const sid of left()) { const a = now(sid); drawPlace(a.s, a.t); }
 }
 
 function renderHome() {
@@ -711,8 +747,17 @@ function openViewer(id) {
     ${t.stops.map(stop).join('') || '<p class="empty">Nessuna tappa. Tocca Modifica per aggiungerne.</p>'}
   `);
   fillPhotos($('#pageBody'));
+  shown = id; drawSights();
   if (t.plan) {
     bindPie();
+    if (t.plan.sights?.length) {
+      findSights(id);
+      $('#planMap').onclick = () => {
+        const now = trips.find(x => x.id === id) || t;
+        if (!now.plan.sights.some(s => s.c)) { toast(seeking.has(id) ? 'Sto ancora cercando le posizioni' : 'Non ho trovato la posizione di queste attrazioni'); return; }
+        closePage(); fitSights(now);
+      };
+    }
     $('#planOpen').onclick = () => openPlanResult(t);
     $('#planAgain').onclick = () => renderPlanForm(formFrom(t));
   }
@@ -800,6 +845,7 @@ async function checkServer() {
 }
 const eur = v => new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0, useGrouping: 'always' }).format(v) + '\u00a0€';
 const dec = (v, n = 1) => new Intl.NumberFormat('it-IT', { maximumFractionDigits: n }).format(v);
+const cents = v => new Intl.NumberFormat('it-IT', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }).format(v) + '\u00a0€'; // 8 €, 14,50 €
 const safeLink = u => /^https:\/\//i.test(u || '') ? u : '';
 const linkText = (u, text) => safeLink(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text);
 const linkHTML = (u, text) => safeLink(u) ? `<a class="ext" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : '';
@@ -858,7 +904,7 @@ const PREFS = [
   ['Alloggio', 'Quanto pesa ogni cosa per una notte: sono costi usati solo per confrontare, non entrano nel budget.', [
     ['hCentre', 'Ogni km dal centro', '€'], ['hTransit', 'Ogni km dai mezzi pubblici', '€'], ['hPoint', 'Ogni punto di voto sotto il 10', '€'], ['hLow', 'Ogni punto di voto sotto il 7', '€'],
     ['hFree', 'Solo con cancellazione gratuita', [[true, 'Sì'], [false, 'No']]]]],
-  ['Budget', '', [['meal', 'Un pasto, se mancano i prezzi', '€'], ['extra', 'Imprevisti', '%']]],
+  ['Budget', '', [['extra', 'Imprevisti', '%']]],
 ];
 // Ordine di preferenza di mezzi e alloggi, dal primo all’ultimo: nel confronto ogni posto più in basso costa qualche euro in più.
 // È provvisorio: lo sostituirà la calibrazione sulle scelte vere. [preferenza, valore di un posto, nomi, a cosa si riferisce il valore, voci]
@@ -1030,15 +1076,27 @@ async function startPlan(place) {
   if (b.isConnected) { b.disabled = false; b.textContent = 'Pianifica trip'; }
   if (selected !== place || !b.isConnected || $('#sheet').hidden) return; // nel frattempo si è passati ad altro
   if (!city) { toast(err ? 'Ricerca non riuscita: riprova tra un attimo' : 'Per pianificare cerca una città, un’isola o un luogo preciso'); return; }
-  renderPlanForm({ tripId: null, to: slimCity(city), start: '', end: '', booked: {}, sights: [], adults: 1, kids: [], rooms: 1, out: defaultWant(), back: defaultWant() });
+  renderPlanForm({ tripId: null, to: slimCity(city), start: '', end: '', booked: {}, sights: [], adults: 1, kids: [], rooms: 1, out: defaultWant(), back: defaultWant(), had: noHad() });
 }
 // ricalcolo di un trip già salvato: stesse persone e preferenze, con le date attuali del trip
-const formFrom = t => ({ tripId: t.id, to: t.plan.to, start: t.start || t.plan.start, end: t.end || t.plan.end, booked: Object.fromEntries(Object.entries(t.plan.booked || {}).map(([k, v]) => [k, spentText(v)])), sights: (t.plan.sights || []).map(s => ({ ...s })), adults: t.plan.adults, kids: [...t.plan.kids], rooms: t.plan.rooms, out: { ...t.plan.out }, back: { ...t.plan.back } });
+const formFrom = t => ({ tripId: t.id, to: t.plan.to, start: t.start || t.plan.start, end: t.end || t.plan.end, booked: Object.fromEntries(Object.entries(t.plan.booked || {}).map(([k, v]) => [k, spentText(v)])), sights: (t.plan.sights || []).map(s => ({ ...s })), adults: t.plan.adults, kids: [...t.plan.kids], rooms: t.plan.rooms, out: { ...t.plan.out }, back: { ...t.plan.back }, had: { ...noHad(), ...structuredClone(t.plan.had || {}) } });
 // ciò che l’utente ha già prenotato non si cerca: nel budget va la spesa che scrive lui, se la scrive
-const OWN = { trasporto: ['Ho già prenotato un volo, un treno o un autobus', 'Andata e ritorno per tutti, compresi i tragitti per l’aeroporto.'], alloggio: ['Ho già prenotato un posto per dormire', 'Tutte le notti, per tutti.'] };
+const OWN = { trasporto: ['Ho già prenotato un volo, un treno o un autobus', 'I biglietti di andata e ritorno, per tutti.'], alloggio: ['Ho già prenotato un posto per dormire', 'Tutte le notti, per tutti.'] };
 const spentText = v => v == null ? '' : dec(v, 2);
 const spentHTML = (k, text) => `<div class="cat"><span id="ls-${k}">Quanto hai speso<small>${OWN[k][1]}</small></span><span class="unit euro"><input class="in short" inputmode="decimal" autocomplete="off" data-spent="${k}" value="${esc(text)}" aria-labelledby="ls-${k}"><i>€</i></span></div>`;
 const badSpent = () => toast('Scrivi quanto hai speso in euro, oppure lascia vuoto');
+// tipo e durata di ciò che è già prenotato, facoltativi e in minuti: { out, back: { mode, travel, wait: attesa a scali o cambi }, cat: categoria dell’alloggio }
+const noHad = () => ({ out: { mode: '', travel: null, wait: null }, back: { mode: '', travel: null, wait: null }, cat: '' });
+const HAD = { aereo: 'Aereo', av: 'Treno alta velocità', treno: 'Altro treno', bus: 'Autobus', altro: 'Altro (nave, auto)' }, BEDS = { hotel: 'Albergo', bb: 'Bed & breakfast', appartamento: 'Appartamento', affittacamere: 'Affittacamere', ostello: 'Ostello', casa: 'Casa o villa', campeggio: 'Campeggio', altro: 'Altro alloggio' };
+const hadHTML = (k, had) => {
+  const list = (path, label, names, v) => `<div class="cat"><span id="lh-${path}">${label}</span><select class="in" data-had="${path}" aria-labelledby="lh-${path}"><option value="">Scegli</option>${Object.entries(names).map(([id, name]) => `<option value="${id}" ${id === v ? 'selected' : ''}>${name}</option>`).join('')}</select></div>`;
+  const time = (path, label, note, v) => `<div class="cat"><span>${label}<small>${note}</small></span><span class="hm" role="group" aria-label="${label}, ${note}">${[['h', 'ore', v == null ? '' : Math.floor(v / 60)], ['min', 'minuti', v == null ? '' : v % 60]].map(([u, name, x]) => `<input class="in" inputmode="numeric" autocomplete="off" maxlength="3" data-time="${path}" value="${x}" aria-label="${name}"><i>${u}</i>`).join('')}</span></div>`;
+  const leg = (w, name) => `<h5>${name}</h5>${list(w + '.mode', 'Mezzo', HAD, had[w].mode)}${time(w + '.travel', 'Durata', 'attese escluse', had[w].travel)}${time(w + '.wait', 'Scali o cambi', 'attesa totale', had[w].wait)}`;
+  return `<div class="had">${k === 'trasporto' ? leg('out', 'Andata') + leg('back', 'Ritorno') : list('cat', 'Tipo di alloggio', BEDS, had.cat)}</div>`;
+};
+// ["Andata: Aereo, 2 h 30 min più 1 h di attesa", "Ritorno: …"]
+const hadLegs = had => [['Andata', had.out], ['Ritorno', had.back]].map(([name, l]) => l && legText(l) ? `${name}: ${legText(l)}` : '').filter(Boolean);
+const legText = l => [l.mode === 'altro' ? 'Altro mezzo' : HAD[l.mode], [l.travel ? duration(l.travel) : '', l.wait ? `${duration(l.wait)} di attesa` : ''].filter(Boolean).join(' più ')].filter(Boolean).join(', ');
 const zoneOf = to => !to.wide && POI.km2(to.bbox) > 5000 ? mainBbox(circle(to.center, 10)) : to.bbox; // di una città enorme (la prefettura di Tokyo) bastano i dintorni del centro
 // Cosa vorresti visitare? L’elenco dei luoghi è quello delle tappe, scaricato una volta sola per destinazione:
 // { key: destinazione, st: 'load' | 'ok' | 'err' | 'big', at: quando non è riuscito, ix: indice, top: i più noti, more: gli altri scelti, q: testo, res: trovati }
@@ -1111,8 +1169,8 @@ function renderPlanForm(state) {
       <div><label class="f" for="plStart">Partenza</label><input class="in" type="date" id="plStart" min="${today()}" value="${esc(f.start)}"></div>
       <div><label class="f" for="plEnd">Ritorno</label><input class="in" type="date" id="plEnd" min="${esc(f.start || today())}" value="${esc(f.end)}"></div>
     </div>
-    <div class="card"><h4 class="cardH">Hai già prenotato?</h4><p class="sub">Quello che spunti non lo cerco. Se scrivi quanto hai speso, lo conto nel budget.</p>
-      ${Object.keys(OWN).map(k => `<label class="check"><input type="checkbox" data-own="${k}" ${own(k) ? 'checked' : ''}><span>${OWN[k][0]}</span></label>${own(k) ? spentHTML(k, f.booked[k]) : ''}`).join('')}</div>
+    <div class="card"><h4 class="cardH">Hai già prenotato?</h4><p class="sub">Quello che spunti non lo cerco. Se scrivi quanto hai speso, lo conto nel budget. Tipo e durata sono facoltativi.</p>
+      ${Object.keys(OWN).map(k => `<label class="check"><input type="checkbox" data-own="${k}" ${own(k) ? 'checked' : ''}><span>${OWN[k][0]}</span></label>${own(k) ? spentHTML(k, f.booked[k]) + hadHTML(k, f.had) : ''}`).join('')}</div>
     <div class="card"><h4 class="cardH">Chi parte</h4>
       ${step('adults', 'Adulti (da 18 anni)', f.adults, 1, 9 - f.kids.length)}${step('kids', 'Bambini e ragazzi', f.kids.length, 0, 9 - f.adults)}
       ${f.kids.length ? `<div class="ages">${f.kids.map((a, i) => `<label>Età ${i + 1}<input class="in short" inputmode="numeric" data-age="${i}" value="${a ?? ''}" placeholder="0–17"></label>`).join('')}</div>` : ''}
@@ -1144,6 +1202,16 @@ function renderPlanForm(state) {
     const d = e.target.dataset;
     if (d.own) { if (e.target.checked) f.booked[d.own] = ''; else delete f.booked[d.own]; renderPlanForm(); $(`[data-own="${d.own}"]`).focus(); }
     else if (d.spent) { f.booked[d.spent] = e.target.value; if (Number.isNaN(PLAN.amount(e.target.value))) badSpent(); }
+    else if (d.had === 'cat') f.had.cat = e.target.value;
+    else if (d.had) {
+      const w = d.had.split('.')[0]; f.had[w].mode = e.target.value;
+      if (w === 'out' && !f.had.back.mode) $('[data-had="back.mode"]').value = f.had.back.mode = e.target.value; // di solito si torna con lo stesso mezzo: si può cambiare
+    }
+    else if (d.time) {
+      const [w, k] = d.time.split('.'), box = [...document.querySelectorAll(`[data-time="${d.time}"]`)], v = PLAN.minutes(...box.map(x => x.value));
+      if (Number.isNaN(v)) toast('Scrivi ore e minuti con numeri interi'); else f.had[w][k] = v;
+      const m = f.had[w][k]; if (Number.isNaN(v) || v == null || box[1].value !== '') { box[0].value = m == null ? '' : Math.floor(m / 60); box[1].value = m == null ? '' : m % 60; } // 90 minuti diventano 1 h 30 min
+    }
     else if (d.wantt && e.target.value) f[d.wantt].time = e.target.value;
     else if (d.age) { const v = parseInt(e.target.value, 10); f.kids[+d.age] = v >= 0 && v <= 17 ? v : null; e.target.value = f.kids[+d.age] ?? ''; }
   };
@@ -1232,9 +1300,9 @@ async function runPlan() {
   if (server().nome) checkServer().catch(() => { }); // aggiorna la data della prossima pianificazione
   if (!alive()) return;
   const ground = PLAN.groundOptions([rail, coach].filter(Boolean), t, p), modes = [...(air || []), ...ground].sort((a, b) => a.gen - b.gen);
-  // niente di utilizzabile: si resta qui, con i motivi. Chi ha già prenotato qualcosa va avanti se hanno risposto almeno i ristoranti, o se non c’era altro da cercare
-  const onlyFood = own('trasporto') && (own('alloggio') || n < 1), some = own('trasporto') || own('alloggio');
-  if (!modes.length && !hotels && !onlyFood && !(some && food)) { retry(); return; }
+  // niente di utilizzabile: si resta qui, con i motivi. Chi ha già prenotato qualcosa va avanti se hanno risposto almeno i ristoranti; chi ha prenotato tutto, se c’è una cifra da contare
+  const all = own('trasporto') && (own('alloggio') || n < 1), some = own('trasporto') || own('alloggio'), known = Object.values(booked).some(v => v > 0) || sights.some(s => s.price > 0);
+  if (!modes.length && !hotels && !(some && food) && !(all && known)) { retry(); return; }
   const noTrain = rail && (rail.out.length || rail.back.length) ? '' : 'Trenitalia, Italo e OUIGO Spagna non hanno treni tra queste città';
   const none = own('trasporto') ? null : {
     aereo: st.aereo.err, av: st.treni.err || noTrain || 'Nessun treno ad alta velocità sia all’andata sia al ritorno',
@@ -1248,10 +1316,10 @@ async function runPlan() {
   };
   const plan = {
     v: PLAN.VERSION, when: Date.now(), from, to: f.to, start: f.start, end: f.end, adults: f.adults, kids: [...f.kids], people: party.all, rooms: f.rooms, out: f.out, back: f.back,
-    booked, nights: n, meals: PLAN.mealsFor(n), extra: p.extra, free: p.hFree,
+    booked, had: { ...(own('trasporto') && { out: { ...f.had.out }, back: { ...f.had.back } }), ...(own('alloggio') && { cat: f.had.cat }) }, nights: n, meals: PLAN.mealsFor(n), extra: p.extra, free: p.hFree,
     prefs: p, // le preferenze usate: serviranno a calibrarle sulle scelte fatte
     air: t.air || null, modes, why: none ? Object.fromEntries(Object.keys(MODES).filter(m => !modes.some(x => x.mode === m)).map(m => [m, none[m]])) : {},
-    hotels, whyHotels: st.alloggi?.err || '', food: food || { price: p.meal, n: 0, zone: [], src: 'preferenze', why: st.pasti.err }, sights, pick,
+    hotels, whyHotels: st.alloggi?.err || '', food: food || { price: null, src: '', why: st.pasti.err }, sights, pick,
   };
   openPlanResult(old ? { ...old, start: f.start, end: f.end, plan } : { id: uid(), title: f.to.name, place: { key: f.to.key, name: f.to.name, type: f.to.type, cc: f.to.cc, bbox: f.to.bbox, center: f.to.center }, start: f.start, end: f.end, stops: [], transports: [], created: Date.now(), plan }, true);
 }
@@ -1284,7 +1352,13 @@ function hotelHTML(h, p) {
 const keepTrip = t => DB.putTrip(t).catch(() => toast('Il browser non permette di salvare dati'));
 // alternative e scelte di un viaggio salvato restano sul dispositivo: serviranno a calibrare i valori delle Preferenze
 const keepChoices = async p => {
-  try { if (p.modes.length > 1) await DB.putChoice(PLAN.modeChoice(p)); if (p.hotels) await DB.putChoice(PLAN.lodgingChoice(p)); } catch (e) { console.error('scelte', e); }
+  const own = p.booked || {}, among = { trasporto: () => p.modes.length > 1 && PLAN.modeChoice(p), alloggio: () => p.hotels && PLAN.lodgingChoice(p) };
+  try {
+    for (const k in among) {
+      const c = k in own ? PLAN.bookedChoice(p, k) : among[k]();
+      if (c) await DB.putChoice(c); else if (k in own) await DB.dropBooked(PLAN.choiceId(p, k));
+    }
+  } catch (e) { console.error('scelte', e); }
 };
 const SLICE = { trasporto: '#338ced', alloggio: '#e76624', pasti: '#00a888', attrazioni: '#9887ef', imprevisti: '#d28e05' };
 function pieHTML(b) {
@@ -1312,10 +1386,11 @@ function bindPie() {
   }
 }
 const APPROX = '<p class="approx" role="note"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3.6 22 20.4H2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.6M12 17.2v.3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>Questo è un budget APPROSSIMATO. Non è accurato al 100%</span></p>';
+const NO_FOOD = '<p class="approx food" role="note"><span aria-hidden="true">🍝</span><span>Questo budget non tiene conto del costo dei pasti, perché non è stato possibile trovare informazioni</span></p>';
 const listText = l => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`;
 function budgetHTML(plan) {
   const b = PLAN.budget(plan), un = b.unpaid, no = b.unknown;
-  return `<p class="total"><span>Budget stimato</span><b>${eur(b.total)}</b><small>${plan.people > 1 ? `${eur(b.total / plan.people)} a persona` : ''}</small></p>${APPROX}${pieHTML(b)}
+  return `<p class="total"><span>Budget stimato</span><b>${eur(b.total)}</b><small>${plan.people > 1 ? `${eur(b.total / plan.people)} a persona` : ''}</small></p>${APPROX}${b.food ? '' : NO_FOOD}${pieHTML(b)}
     ${b.missing.length ? `<p class="miss">Manca ${b.missing.includes('trasporto') ? 'il trasporto' : ''}${b.missing.length > 1 ? ' e ' : ''}${b.missing.includes('alloggio') ? 'l’alloggio' : ''}: non ho trovato prezzi, quindi il totale è incompleto.</p>` : ''}
     ${un.length ? `<p class="miss">${un.length > 1 ? 'Trasporto e alloggio, già prenotati, non sono compresi' : un[0] === 'trasporto' ? 'Il trasporto, già prenotato, non è compreso' : 'L’alloggio, già prenotato, non è compreso'} nel totale: non hai scritto quanto hai speso.</p>` : ''}
     ${no.length ? `<p class="miss">Non è compreso il biglietto di ${esc(listText(no))}: manca il prezzo.</p>` : ''}
@@ -1331,21 +1406,29 @@ function sightSource(s) {
   if (s.src === 'wikivoyage') return linkText(s.link, `Wikivoyage, ${s.year || 'senza data'}`) + (s.year > new Date().getFullYear() - 3 ? '' : ': può essere cambiato');
   return 'Prezzo non trovato: se lo conosci scrivilo tu';
 }
+// attrazioni di un viaggio salvato: un tocco apre Google Maps
+const placeText = (s, busy) => s.addr || (s.addr == null && busy ? 'Cerco l’indirizzo…' : 'Apri in Google Maps');
+const placesHTML = t => `<h5>Cosa visitare${t.plan.people > 1 ? ' (biglietto a persona)' : ''}</h5><p class="sub">Indirizzi da OpenStreetMap: un tocco li apre in Google Maps.</p><div id="vwSights">${t.plan.sights.map((s, i) => `<div class="vrow"><a class="go" href="${esc(SIGHTS.mapsLink(s, t.plan.to))}" target="_blank" rel="noopener noreferrer" data-place="${i}"><b>${esc(s.n)}</b><small>${esc(placeText(s, true))}</small></a><span class="fee">${s.price == null ? '–' : s.price ? cents(s.price) : 'gratis'}</span></div>`).join('')}</div>
+  <button class="ghost wide" id="planMap">Mostra sulla mappa</button>`;
+function drawPlace(s, t) {
+  const a = shown === t.id && document.querySelector(`#vwSights [data-place="${t.plan.sights.indexOf(s)}"]`); if (!a) return;
+  a.href = SIGHTS.mapsLink(s, t.plan.to); a.querySelector('small').textContent = placeText(s, seeking.has(t.id));
+}
 // riquadro del budget dentro un trip salvato
 function planCardHTML(t) {
   const p = t.plan, m = p.modes.find(x => x.mode === p.pick.mode), h = PLAN.hotelById(p.hotels, p.pick.hotel), moved = t.start !== p.start || t.end !== p.end;
-  const own = p.booked || {}, mine = (k, name) => k in own ? `<div class="vrow"><span>${name}<small>già prenotato</small></span><b>${own[k] == null ? '–' : eur(own[k])}</b></div>` : '';
+  const own = p.booked || {}, had = p.had || {}, mine = (k, name, info = []) => k in own ? `<div class="vrow"><span>${name}<small>già prenotato</small>${info.map(x => `<small>${x}</small>`).join('')}</span><b>${own[k] == null ? '–' : eur(own[k])}</b></div>` : '';
   return `<div class="card">${budgetHTML(p)}
     ${moved ? `<p class="miss">Il budget è calcolato per ${esc(fmtRange(p.start, p.end))}: le date del trip sono cambiate, ricalcola i prezzi.</p>` : ''}
-    ${mine('trasporto', 'Trasporto')}${m ? `<div class="vrow"><span>${MODES[m.mode]}<small>da ${esc(p.from.name)}, andata e ritorno</small></span><b>${eur(m.price + m.extra)}</b></div>` : ''}
-    ${mine('alloggio', 'Alloggio')}${h ? `<div class="vrow"><span>${esc(h.name)}<small>${esc(h.type)}</small></span><b>${eur(h.price)}</b></div>` : ''}
-    ${p.sights?.length ? `<div class="vrow"><span>Attrazioni<small>${esc(listText(p.sights.map(s => s.n)))}</small></span><b>${sightsTotal(p)}</b></div>` : ''}
+    ${mine('trasporto', 'Trasporto', hadLegs(had))}${m ? `<div class="vrow"><span>${MODES[m.mode]}<small>da ${esc(p.from.name)}, andata e ritorno</small></span><b>${eur(m.price + m.extra)}</b></div>` : ''}
+    ${mine('alloggio', BEDS[had.cat] || 'Alloggio')}${h ? `<div class="vrow"><span>${esc(h.name)}<small>${esc(h.type)}</small></span><b>${eur(h.price)}</b></div>` : ''}
+    ${p.sights?.length ? placesHTML(t) : ''}
     <div class="two btns"><button class="ghost" id="planOpen">Tutte le soluzioni</button><button class="ghost" id="planAgain">Ricalcola i prezzi</button></div></div>`;
 }
 // fresh = appena calcolato, ancora da salvare; altrimenti ogni modifica si salva subito
 function openPlanResult(t, fresh = false) {
   const p = t.plan, f = p.food, own = p.booked || {}, h = p.hotels, n = p.modes.length;
-  const card = (title, body) => `<div class="card"><h4 class="cardH">${title}</h4>${body}</div>`, mine = k => `<p class="sub">${k === 'trasporto' ? 'Hai già prenotato il viaggio' : 'Hai già prenotato un posto per dormire'}. Se la spesa cambia, scrivila qui.</p>${spentHTML(k, spentText(own[k]))}`;
+  const card = (title, body) => `<div class="card"><h4 class="cardH">${title}</h4>${body}</div>`, mine = k => `<p class="sub">${k === 'trasporto' ? 'Hai già prenotato il viaggio' : 'Hai già prenotato un posto per dormire'}. Se la spesa cambia, scrivila qui.</p>${(k === 'trasporto' ? hadLegs(p.had || {}) : [BEDS[p.had?.cat]]).filter(Boolean).map(x => `<p class="had1">${x}</p>`).join('')}${spentHTML(k, spentText(own[k]))}`;
   const off = Object.entries(p.why).map(([m, why]) => `<div class="opt off"><b>${MODES[m]}</b><small>${esc(why)}</small></div>`).join(''); // mezzi non disponibili, col motivo
   const extra = h?.rest?.find(x => x.id === p.pick.hotel); // scelto tra tutti gli alloggi con la versione 8
   const save = async () => {
@@ -1361,7 +1444,8 @@ function openPlanResult(t, fresh = false) {
     ${'alloggio' in own ? card('Dove dormire', mine('alloggio')) : !h ? card('Dove dormire', `<p class="empty">${esc(p.whyHotels)}.</p>`)
       : card(h.top.length < 5 ? 'Dove dormire' : 'Dove dormire: le 5 soluzioni migliori', `<p class="sub">Prezzi per ${nightsText(p.nights)} e ${p.rooms === 1 ? '1 camera' : p.rooms + ' camere'}${p.free ? ', con cancellazione gratuita' : ''}. L’ordine tiene conto di prezzo, posizione, voto${p.prefs?.rankHotels ? ' e del tuo ordine di preferenza' : ''}. Tocca un alloggio per usarlo nel budget.</p>${h.top.map(x => hotelHTML(x, p)).join('')}${extra ? `<h5>La tua scelta</h5>${hotelHTML(extra, p)}` : ''}`)
       + (h.cats.length ? card('Le migliori per categoria', h.cats.map(c => `<h5>${esc(c.name)}</h5>${c.items.map(x => hotelHTML(x, p)).join('')}`).join('')) : '')}
-    <div class="card"><h4 class="cardH">Mangiare</h4><div class="vrow"><span>${p.meals} ${p.meals === 1 ? 'pasto' : 'pasti'} a testa per ${peopleText(p.people)}<small>${f.src === 'maps' ? `${eur(f.price)} a pasto: prezzo mediano di ${f.n} ristoranti ${f.zone.length ? 'vicino a ' + esc(f.zone.join(', ')) : 'del centro'}` : `${eur(f.price)} a pasto, valore delle Preferenze${f.why ? ': ' + esc(f.why) : ''}`}</small></span><b>${eur(f.price * p.meals * p.people)}</b></div></div>
+    ${card('Mangiare', f.src === 'maps' ? `<div class="vrow"><span>${p.meals} ${p.meals === 1 ? 'pasto' : 'pasti'} a testa per ${peopleText(p.people)}<small>${eur(f.price)} a pasto: prezzo mediano di ${f.n} ristoranti ${f.zone.length ? 'vicino a ' + esc(f.zone.join(', ')) : 'del centro'}</small></span><b>${eur(f.price * p.meals * p.people)}</b></div>`
+      : `<p class="empty">Il costo dei pasti non è nel budget${f.why ? '. ' + esc(f.why) : ''}.</p>`)}
     ${p.sights?.length ? card('Cosa visitare', `<p class="sub">Biglietto intero a persona, uguale per tutti. Se un prezzo non è giusto, correggilo qui; se un biglietto vale per più posti, metti 0 agli altri.</p>
       ${p.sights.map((s, i) => `<div class="cat sight"><span><b id="lg-${i}">${esc(s.n)}</b><small>${sightSource(s)}</small></span><span class="unit euro"><input class="in short" inputmode="decimal" autocomplete="off" data-price="${i}" value="${esc(spentText(s.price))}" aria-labelledby="lg-${i}"><i>€</i></span></div>`).join('')}
       <div class="vrow"><span>Totale per ${peopleText(p.people)}</span><b id="prSights"></b></div>`) : ''}
@@ -1384,7 +1468,7 @@ function openPlanResult(t, fresh = false) {
   // spesa e biglietti si correggono senza rifare la ricerca: il grafico segue mentre si scrive
   for (const el of document.querySelectorAll('[data-spent]')) {
     el.oninput = () => { const v = PLAN.amount(el.value); if (!Number.isNaN(v)) { own[el.dataset.spent] = v; draw(); } };
-    el.onchange = () => { if (Number.isNaN(PLAN.amount(el.value))) badSpent(); el.value = spentText(own[el.dataset.spent]); if (!fresh) keepTrip(t); };
+    el.onchange = () => { if (Number.isNaN(PLAN.amount(el.value))) badSpent(); el.value = spentText(own[el.dataset.spent]); if (!fresh) { keepTrip(t); keepChoices(p); } };
   }
   for (const el of document.querySelectorAll('[data-price]')) {
     const s = p.sights[+el.dataset.price];
@@ -1399,7 +1483,7 @@ function openPlanResult(t, fresh = false) {
 // ---------- avvio ----------
 async function loadTrips() {
   try { trips = (await DB.allTrips()).map(upgradeTrip); } catch { trips = []; toast('Il browser non permette di salvare dati'); }
-  renderMapTrips();
+  renderMapTrips(); drawSights();
 }
 loadTrips();
 acceptInvite();

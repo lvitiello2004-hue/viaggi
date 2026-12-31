@@ -129,7 +129,10 @@ input[type=date].in{min-height:46px}
 .maplibregl-popup-content{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px}
 .maplibregl-popup-content small{display:block;color:var(--muted);margin-top:2px}
 .maplibregl-popup-content .pv{color:var(--star);font-weight:600}
-.maplibregl-popup-tip{border-top-color:var(--panel)!important;border-bottom-color:var(--panel)!important}
+[class*=popup-anchor-top] .maplibregl-popup-tip{border-bottom-color:var(--panel)!important}
+[class*=popup-anchor-bottom] .maplibregl-popup-tip{border-top-color:var(--panel)!important}
+.maplibregl-popup-anchor-left .maplibregl-popup-tip{border-right-color:var(--panel)!important}
+.maplibregl-popup-anchor-right .maplibregl-popup-tip{border-left-color:var(--panel)!important}
 /* ricerca dei luoghi da visitare */
 .poi{margin:6px 0 10px}
 .poi .res{padding:11px 4px;min-height:48px}
@@ -221,6 +224,8 @@ h5{font-size:14px;color:var(--muted);margin:16px 0 0;font-weight:600}
 .note{color:var(--muted);font-size:13px;margin:8px 0 0}
 .approx{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--star);border-radius:12px;background:rgba(255,201,60,.1);font-size:14px}
 .approx svg{flex:none;color:var(--star)}
+.approx.food{border-color:var(--danger);background:rgba(255,92,108,.14)}
+.approx.food>span:first-child{flex:none;font-size:22px;line-height:1}
 .check{display:flex;align-items:center;gap:12px;min-height:48px;font-size:15px;cursor:pointer}
 .check input{width:24px;height:24px;flex:none;margin:0;accent-color:var(--green);color-scheme:dark}
 .check+.cat{padding:6px 0 8px 36px}
@@ -244,6 +249,20 @@ h5{font-size:14px;color:var(--muted);margin:16px 0 0;font-weight:600}
 .sight b{font-weight:600}
 .sight small a{color:var(--sel)}
 .unit.euro i{width:auto}
+.had{padding:0 0 10px 36px}
+@media(max-width:360px){.check+.cat,.had{padding-left:0}}
+.had h5{margin:8px 0 0}
+.had select.in{width:auto;max-width:70%;padding:9px 10px}
+.had1{margin:0 0 4px;font-size:15px}
+.hm{display:flex;align-items:center;gap:6px;flex:none}
+.hm input.in{width:52px;text-align:right;padding:9px 10px}
+.hm i{font-style:normal;color:var(--muted);font-size:14px}
+.go{flex:1;min-width:0;padding:4px 0;color:inherit;text-decoration:none;overflow-wrap:anywhere}
+.go b{font-weight:600}
+.vrow .go small{color:var(--sel)}
+.fee{flex:none;color:var(--muted);font-size:14px}
+#planMap{margin-top:10px}
+.maplibregl-popup-content a{display:block;margin-top:6px;color:var(--sel);font-weight:600;text-decoration:none}
 .unit.euro input.in.short{width:100px}
 .optPrice small{display:block;color:var(--muted);font-size:13px;font-weight:400}
 .miss{font-size:14px;margin:10px 0 0;padding-left:10px;border-left:3px solid var(--star)}
