@@ -1,5 +1,5 @@
-// Prova dei calcoli di plan.js con numeri verificati a mano: node tools/prova-calcoli.js
-const A = require('assert'), P = require('../plan.js'), AIR = require('../data/aeroporti.json');
+// Prova dei calcoli di plan.js e attrazioni.js con numeri verificati a mano: node tools/prova-calcoli.js
+const A = require('assert'), P = require('../plan.js'), S = require('../attrazioni.js'), AIR = require('../data/aeroporti.json');
 let n = 0;
 const eq = (a, b, m) => { n++; A.deepStrictEqual(a, b, m); }, near = (a, b, m = '') => { n++; A.ok(Math.abs(a - b) < 1e-6, `${m} ${a} invece di ${b}`); }, fails = async (p, re) => { n++; await A.rejects(p, re); };
 const p = P.DEFAULTS;
@@ -35,8 +35,13 @@ near(ranked[0].gen, 90 + 2 * (0 + 10 + 5)); near(ranked[1].gen, 200 + 2 * (15 + 
 const many = [...[...Array(8)].map((_, i) => ({ id: 'h' + i, cat: 'hotel', gen: i })), ...[...Array(3)].map((_, i) => ({ id: 'o' + i, cat: 'ostello', gen: 50 + i })), { id: 'b0', cat: 'bb', gen: 60 }];
 eq(P.pickHotels(many).top.map(h => h.id), ['h0', 'h1', 'h2', 'h3', 'h4']);
 eq(P.pickHotels(many).cats.map(c => [c.cat, c.items.map(h => h.id)]), [['ostello', ['o0', 'o1']], ['bb', ['b0']]]);   // le migliori 2, senza ripetere le prime 5
-eq(P.pickHotels(many).rest.map(h => h.id), ['h5', 'h6', 'h7', 'o2']); eq(P.allHotels(P.pickHotels(many)).map(h => h.id).sort(), many.map(h => h.id).sort());   // si può scegliere tra tutti, ognuno una volta sola
-eq([P.hotelById(P.pickHotels(many), 'o2').gen, P.hotelById({ top: many.slice(0, 5), cats: [] }, 'h1').gen, P.hotelById(null, 'h1'), P.allHotels(null)], [52, 1, undefined, []]);   // i viaggi salvati prima non hanno le altre
+eq([P.hotelById(P.pickHotels(many), 'b0').gen, P.hotelById({ top: many.slice(0, 5), cats: [], rest: many.slice(5) }, 'o2').gen, P.hotelById(P.pickHotels(many), 'o2'), P.hotelById(null, 'h1'), P.allHotels(null)], [60, 52, undefined, undefined, []]);   // rest c’è solo nei viaggi salvati con la versione 8
+
+// ---------- ordine di preferenza: il primo posto non costa nulla, ogni posto più in basso aggiunge il valore scelto ----------
+eq([['av', 'bus'], ['av', 'bus'], ['av', 'bus'], [], null, 'av'].map((o, i) => P.rankCost(o, 10, ['av', 'bus', 'aereo', 'av', 'av', 'av'][i])), [0, 10, 20, 0, 0, 0]);   // chi manca dall’elenco va in fondo
+eq(p.rankModes, null); eq(P.rankHotels(list, 2, p).map(h => h.pref), [0, 0, 0]);   // senza un ordine non cambia nulla
+const liked = P.rankHotels(list, 2, { ...p, rankHotels: ['hotel', 'bb', 'ostello'], stepHotel: 80 });
+eq(liked.map(h => [h.name, h.pref]), [['A', 0], ['B', 0], ['C', 2 * 2 * 80]]); near(liked[2].gen, 120 + 320);   // due notti, terzo posto
 
 // ---------- pasti ----------
 eq([['10-20 €', 'EUR'], ['€20–30', 'GBP'], ['€100+', 'EUR'], ['£10–20', 'GBP'], ['¥1,000–2,000', 'JPY'], ['1.000–2.000\u00a0¥', 'JPY'], ['SEK 100–200', null], ['€€', 'EUR'], [undefined, 'EUR']].map(x => P.parsePrice(...x)),
@@ -57,25 +62,53 @@ const own = (booked, more) => { const b = P.budget({ ...plan, modes: [], hotels:
 eq(own({ trasporto: 240.5, alloggio: 0 }), [[240.5, 0], (240.5 + 270) * 1.2, [], []]); eq(own({ trasporto: null, alloggio: 300 }), [[null, 300], 570 * 1.2, [], ['trasporto']]);
 eq(own({ trasporto: null }), [[null, null], 324, ['alloggio'], ['trasporto']]); eq(own({ alloggio: null }, { modes: plan.modes, pick: { mode: 'aereo' }, nights: 0 }), [[420, null], 828, [], ['alloggio']]);
 eq(['1.250,50', '1250.5', '1250,5', '1.250', '120.50', '80 €', ' 0 ', '1.234.567', '', '  ', null, 'cento', '-5', '1,250.50', '12,5,3'].map(P.amount), [1250.5, 1250.5, 1250.5, 1250, 120.5, 80, 0, NaN, null, null, null, NaN, NaN, NaN, NaN]);
+// attrazioni: biglietto per persone; quelle senza prezzo restano fuori e si dicono, senza attrazioni la voce non c’è
+const seen = (...l) => { const b = P.budget({ ...plan, sights: l.map(([n, price]) => ({ n, price })) }); return [b.items.map(i => i.k).join(), b.items.find(i => i.k === 'attrazioni')?.val, Math.round(b.total * 100) / 100, b.missing, b.unknown]; }, all5 = 'trasporto,alloggio,pasti,attrazioni,imprevisti';
+eq(seen(['Museo', 18], ['Ponte', 0], ['Torre', null]), [all5, 54, (890 + 54) * 1.2, [], ['Torre']]); eq(seen(['Torre', null]), [all5, null, 1068, [], ['Torre']]); eq(seen(['Ponte', 0])[1], 0); eq(seen()[0], 'trasporto,alloggio,pasti,imprevisti');
+
+// ---------- biglietti: prezzo intero di un adulto da testi veri di Wikivoyage ----------
+for (const [text, local, v, cur = local] of [['Adults €13 (on-line €12) , discount for students having student ID & 65+, free on the first Sunday each month', 'EUR', 13], ['€10; reduced €7.00, children until 6 - free ticket required', 'EUR', 10], ['10€ - 18€. Free every Sunday after 3:00 pm.', 'EUR', 14], ['5€', 'EUR', 5],
+  ['High season (21 Feb-9 Nov; 21 Dec-9 Jan): adult €29 (or €23 for early morning tickets: 08:15 and 08:30), conc €6', 'EUR', 29], ['Under 25 years old €2, over 25 €5', 'EUR', 5], ['Free for Turkish citizens, 20€ for everyone else', 'TRY', 20, 'EUR'], ['Children £5, adults £10', 'GBP', 10], ['¥500 per child, ¥700 per adult', 'JPY', 700],
+  ['Free entry, donations welcome', 'EUR', 0], ['For 2025 until major renovation works are complete: free', 'EUR', 0], ['Free, tour £6', 'GBP', 0, 'EUR'], ['Memorial: free; Museum: adult $36, senior $30', 'USD', 36], ['Church: free, monastery: variable', 'EUR', 0], ['Entry 420; free admission on the 2nd and 4th Saturdays of each month', 'JPY', null],
+  ['Adult 1,000, student 500, child & senior free', 'JPY', 1000], ['Adults ¥2,400 to the main deck, additional ¥1,100 to the upper deck', 'JPY', 2400], ['Adults 390 Kč, students with ID 310 Kč', 'CZK', 390], ['kr 120, kr 95 for students', 'DKK', 120], ['US$55, under 3 free', 'TRY', 55, 'USD'], ['$15', 'CAD', 15], ['1200 TL', 'TRY', 1200],
+  ['€5 per hour', 'EUR', null], ['By ticket', 'EUR', null], ['Entry fees vary by exhibition, some are free', 'JPY', null], ['Free for children', 'EUR', null], ['free on the first Sunday of the month', 'EUR', null], [undefined, 'EUR', null]]) eq(S.parsePrice(text, local), v === null ? null : { value: v, currency: cur }, text);
+
+// ---------- voci di Wikivoyage: campi annidati, collegamenti, voci senza prezzo o di altro tipo ----------
+const wiki = `Testo {{see
+| name=[[Guggenheim Museum Bilbao]] | alt=Museo Guggenheim <!-- nota --> | url=http://x.org | lat=43.2687 | long=-2.934 | wikidata=Q179199 | lastedit=2023-07-04
+| price=Adults {{EUR|18}}; free with [[Bilbao#Card|Bilbao Card]] | content=Un {{convert|10|m}} | alto
+}} * {{see | name=Senza prezzo | price= }} {{eat | name=Bar | price=€9}} {{do|name=Funicular|price=&euro;4.30<ref>x</ref>|lat=|long=}}`;
+eq(S.listings(wiki, 'Bilbao'), [{ n: 'Guggenheim Museum Bilbao', x: 'Museo Guggenheim', w: 'Q179199', p: 'Adults EUR 18; free with Bilbao Card', e: '2023-07-04', c: [-2.934, 43.2687], g: 'Bilbao' }, { n: 'Funicular', x: '', w: '', p: '€4.30', e: '', c: null, g: 'Bilbao' }]);
+const L = (n, w, c, e = '', x = '') => ({ n, x, w, c, e, p: '€1', g: 'G' }), here = [2, 41], up = m => [2, 41 + m / 111195], found = (s, ...l) => S.match(s, l)?.e;
+eq(found({ id: 'Q1', n: 'A' }, L('Z', 'Q1', null, '2020-01-01'), L('Z', 'Q1', null, '2024-01-01'), L('A', 'Q2', null, '2026-01-01')), '2024-01-01');   // vale il codice, la più recente
+eq(found({ id: 'Q1', n: 'Museo del Louvre', a: ['Louvre Museum'], c: here }, L('Museum of the Louvre', '', up(900), '1')), '1'); eq(found({ id: 'Q1', n: 'Louvre Museum', c: here }, L('Louvre Museum', '', up(1100), '1')), undefined);   // stesso nome, ma altrove
+eq([found({ id: 'Q1', n: 'Louvre', c: here }, L('Louvre Museum', '', up(150), '1')), found({ id: 'Q1', n: 'Louvre', c: here }, L('Louvre Museum', '', up(250), '1')), found({ id: 'mano:louvre', n: 'Louvre' }, L('Louvre Museum', '', here, '1'))], ['1', undefined, undefined]);   // nome solo in parte uguale: vale se è proprio lì
+
+// ---------- Google Maps: biglietto ufficiale più economico, altrimenti il rivenditore più economico; niente ridotti ----------
+const offer = (title, ...o) => ({ title, options: o.map(([title, price, extracted_price, official_site]) => ({ title, price, extracted_price, official_site, link: 'https://x/' + title })) }), pay = (local, ...admission) => { const t = S.ticket({ admission }, local); return t && [t.value, t.currency, t.official, t.who]; };
+eq(pay('EUR', offer('Trip.com', ['Ingresso', '15 €', 15]), offer('Sito', ['Ridotto under 18', '9 €', 9, true], ['Intero', '18 €', 18, true], ['Con audioguida', '25 €', 25, true])), [18, 'EUR', true, 'Sito']);
+eq([pay('EUR', offer('A', ['Tour', '$30.50', 30.5]), offer('B', ['Entry', '$17.41', 17.41])), pay('EUR', offer('C', ['Ingresso', 'Gratis', null, true])), pay('EUR'), S.ticket(null, 'EUR')], [[17.41, 'USD', false, 'B'], [0, 'EUR', true, 'C'], null, null]);
+eq(S.famous([sight(50, 'Lontano', 'Museo', [3, 41]), sight(20, 'M', 'Museo', here), sight(90, 'Agenzia', 'Luogo di interesse', here), sight(82, 'David', 'Statua', here), sight(170, 'Libertà', 'Statua', here), sight(30, 'P', 'Ponte', here)], here, 10, 3).map(x => x.n), ['Libertà', 'P', 'M']);
 
 // ---------- scelta dell’alloggio conservata sul dispositivo ----------
 const h3 = { type: 'Hotel', cat: 'hotel', centre: 1.23456, transit: null, score: 8.4, reviews: 12, free: false }, picked = { ...plan, from: { key: 'a', name: 'Napoli' }, to: { key: 'b', name: 'Bilbao', cc: 'ES' }, start: '2027-02-26', end: '2027-03-01', nights: 3, adults: 2, kids: [4], rooms: 1, free: true, when: Date.UTC(2026, 11, 31, 15), prefs: { hCentre: 15 },
-  hotels: { top: [{ ...h3, id: 'x', price: 200 }], cats: [{ cat: 'ostello', items: [{ ...h3, id: 'y', price: 100 }] }], rest: [{ ...h3, id: 'z', price: 301 }] }, pick: { mode: 'aereo', hotel: 'z', before: 'y' } }, c1 = P.lodgingChoice(picked);
+  hotels: { top: [{ ...h3, id: 'x', price: 200 }], cats: [{ cat: 'ostello', items: [{ ...h3, id: 'y', price: 100 }] }], rest: [{ ...h3, id: 'z', price: 301 }] }, pick: { mode: 'aereo', hotel: 'z' } }, c1 = P.lodgingChoice(picked);
 eq(c1.id, 'a|b|2027-02-26|2027-03-01|2|4|1|2026-12-31'); eq(c1.viaggio, { da: 'Napoli', a: 'Bilbao', paese: 'ES', partenza: '2027-02-26', ritorno: '2027-03-01', notti: 3, persone: 3, adulti: 2, eta: [4], camere: 1 }); eq(c1.preferenze, { hCentre: 15 });
-eq(c1.alternative.map(x => [x.prezzoNotte, x.gruppo, x.scelto, x.sceltoPrima]), [[66.67, 'migliori', false, false], [33.33, 'categoria', false, true], [100.33, 'altri', true, false]]);
-eq(c1.alternative[2], { tipo: 'Hotel', categoria: 'hotel', prezzoNotte: 100.33, kmCentro: 1.235, kmMezzi: null, voto: 8.4, recensioni: 12, cancellazioneGratuita: true, gruppo: 'altri', scelto: true, sceltoPrima: false });
+eq(c1.alternative.map(x => [x.prezzoNotte, x.gruppo, x.scelto, x.proposto]), [[66.67, 'migliori', false, true], [33.33, 'categoria', false, false], [100.33, 'altri', true, false]]);   // proposto = messo nel budget dall’app
+eq(c1.alternative[2], { tipo: 'Hotel', categoria: 'hotel', prezzoNotte: 100.33, kmCentro: 1.235, kmMezzi: null, voto: 8.4, recensioni: 12, cancellazioneGratuita: true, gruppo: 'altri', scelto: true, proposto: false });
 
 // ---------- scelta del mezzo conservata sul dispositivo: dalle ore salvate si deve poter rifare il costo generalizzato ----------
 near(P.airportHours(p), 8); near(P.airportExtra(p, 3).time, 3 * 8 * 10);   // 4 tragitti da un'ora e 2 attese da due ore
 const by3 = { mode: 2, date: '2027-03-01', time: '20:00' }, t3 = { out: by1, back: by3, party: { all: 3 } }, air3 = P.airportExtra(p, 3), modes = [
   P.option('aereo', 300, { ...leg, changes: 1 }, { dep: '2027-03-01T18:00', arr: '2027-03-01T21:30', travel: 210, wait: 0, changes: 0 }, t3, p, { extra: air3.money, extraTime: air3.time }),
   P.option('bus', 99.99, { dep: '2027-02-26 09:00', arr: '2027-02-27 08:30', travel: 1350, wait: 60, changes: 2 }, { dep: '2027-02-28 18:00', arr: '2027-03-01 17:00', travel: 1320, wait: 60, changes: 1 }, t3, p)];
-const place = (x, center) => ({ ...x, center }), moved = { ...picked, from: place(picked.from, [14.249, 40.836]), to: place(picked.to, [-2.935, 43.263]), out: { mode: 1, time: '08:00' }, back: { mode: 2, time: '20:00' }, modes, prefs: p, pick: { mode: 'bus', beforeMode: 'aereo' } }, c2 = P.modeChoice(moved);
+const place = (x, center) => ({ ...x, center }), moved = { ...picked, from: place(picked.from, [14.249, 40.836]), to: place(picked.to, [-2.935, 43.263]), out: { mode: 1, time: '08:00' }, back: { mode: 2, time: '20:00' }, modes, prefs: p, pick: { mode: 'bus' } }, c2 = P.modeChoice(moved);
 eq([c1.cosa, c2.cosa, c2.id], ['alloggio', 'trasporto', c1.id + '|trasporto']); eq(c2.viaggio, { ...c1.viaggio, km: Math.round(P.dist(moved.from.center, moved.to.center)), contaAndata: 'partenza', oraAndata: '08:00', contaRitorno: 'arrivo', oraRitorno: '20:00' });
 eq(c2.alternative[0], { mezzo: 'aereo', prezzoBiglietti: 300, costoAeroporti: 120, oreViaggio: 6.5, oreScalo: 1.5, oreAnticipo: 1.5, oreRitardo: 1.5, oreAeroporti: 8, cambi: 1,
-  partenzaAndata: '2027-02-26 06:30', arrivoAndata: '2027-02-26 12:00', partenzaRitorno: '2027-03-01 18:00', arrivoRitorno: '2027-03-01 21:30', scelto: false, sceltoPrima: true });
-eq(c2.alternative.map(a => [a.mezzo, a.oreViaggio, a.oreScalo, a.oreAnticipo, a.oreRitardo, a.oreAeroporti, a.cambi, a.scelto, a.sceltoPrima])[1], ['bus', 44.5, 2, 0, 0, 0, 3, true, false]);
+  partenzaAndata: '2027-02-26 06:30', arrivoAndata: '2027-02-26 12:00', partenzaRitorno: '2027-03-01 18:00', arrivoRitorno: '2027-03-01 21:30', scelto: false, proposto: true });
+eq(c2.alternative.map(a => [a.mezzo, a.oreViaggio, a.oreScalo, a.oreAnticipo, a.oreRitardo, a.oreAeroporti, a.cambi, a.scelto, a.proposto])[1], ['bus', 44.5, 2, 0, 0, 0, 3, true, false]);
 modes.forEach((m, i) => { const a = c2.alternative[i]; near(a.prezzoBiglietti + a.costoAeroporti + 3 * (a.oreViaggio * p.votTravel + a.oreScalo * p.votLayover + a.oreAnticipo * p.votEarly + a.oreRitardo * p.votLate + a.oreAeroporti * p.votApt), m.gen, m.mode); });
+const ranked2 = P.option('bus', 99.99, modes[1].out, modes[1].back, t3, { ...p, rankModes: ['av', 'treno', 'aereo', 'bus'], stepMode: 10 }); eq(ranked2.pref, 3 * 3 * 10); near(ranked2.gen, modes[1].gen + 90);   // tre persone, quarto posto
 
 // ---------- aeroporti: il più vicino sempre, gli altri entro la distanza scelta e senza frontiere da passare ----------
 const near2 = (c, km = 60) => P.nearAirports(AIR, c, km).map(a => a.id), at = { napoli: [14.249, 40.836], salerno: [14.766, 40.678], bilbao: [-2.935, 43.263], londra: [-.128, 51.507] };
@@ -126,6 +159,24 @@ eq(['viaggi.x.workers.dev', 'https://viaggi.x.workers.dev/', 'http://viaggi.x.wo
   eq([food.price, food.n, pages.length, pages[0].ll, pages[1].start], [25, 6, 2, '@41.8900,12.4800,15z', 20]);
   near((await P.food({ search: async () => ({ local_results: [{ price: '£10–20' }, { price: '£20–30' }, { price: '£20–30' }] }), rates: async () => [{ quote: 'GBP', rate: .8 }] }, { ...trip, to: { ...trip.to, cc: 'GB' } }, p, null)).price, 31.25);
   await fails(P.food({ search: async () => ({ local_results: [{ price: '€€' }] }) }, trip, p, null), /non indica i prezzi/);
+
+  // ---------- biglietti: prima Wikivoyage, poi Google Maps per i prezzi che mancano o sono vecchi ----------
+  const page = `{{see|name=Nuovo|wikidata=Q1|price=€18|lastedit=${new Date().toISOString().slice(0, 10)}}}{{see|name=Vecchio|wikidata=Q2|price=€12|lastedit=2015-01-01}}{{see|name=Vecchio gratis|wikidata=Q3|price=Free|lastedit=2015-01-01}}{{see|name=In sterline|wikidata=Q4|price=£8|lastedit=${new Date().toISOString().slice(0, 10)}}}`;
+  const web = [], wikiOk = async u => { web.push(u); return new Response(JSON.stringify({ query: { pages: [{ title: 'Bilbao/Old Town', revisions: [{ slots: { main: { content: page } } }] }] } })); };
+  const shop = (value, official_site) => ({ place_results: { admission: [{ title: 'Trip.com', options: [{ title: 'Ingresso', price: value + ' €', extracted_price: value, official_site, link: 'https://t/' }] }] } }), city = { name: 'Bilbao', cc: 'ES', center: [-2.935, 43.263] };
+  const V = (id, d = 'Museo', s = 1, c = [-2.935, 43.263]) => ({ id, n: 'N' + id, a: [], d, s, c }), run = async (sights, answer, web = wikiOk, to = city) => { const asked = [], r = await S.prices({ search: async q => { asked.push(q.place_id || q.q); return answer(q); }, rates: async () => [{ quote: 'GBP', rate: .8 }] }, null, to, sights, web); return [r.list.map(x => [x.id, x.price, x.src]), asked, r.ok, r.list]; };
+  const r1 = await run([V('Q1'), V('Q2'), V('Q3'), V('Q4'), V('Q5', 'Piazza'), V('Q6', 'Chiesa'), V('Q7', 'Museo', 9), V('Q8')], q => q.q === 'NQ2, Bilbao' ? shop(16, true) : q.q === 'NQ7, Bilbao' ? shop(21) : q.q === 'NQ6, Bilbao' ? shop(40) : { error: 'niente' });
+  eq(r1.slice(0, 3), [[['Q1', 18, 'wikivoyage'], ['Q2', 16, 'maps'], ['Q3', 0, 'wikivoyage'], ['Q4', 10, 'wikivoyage'], ['Q5', 0, 'solito'], ['Q6', 0, 'solito'], ['Q7', 21, 'maps'], ['Q8', null, '']], ['NQ7, Bilbao', 'NQ6, Bilbao', 'NQ8, Bilbao', 'NQ2, Bilbao'], true]);   // una chiesa con le sole visite guidate dei rivenditori si conta gratis
+  eq([r1[3][0].year, r1[3][0].link, r1[3][1].who, r1[3][6].who, 'old' in r1[3][0]], [new Date().getFullYear(), 'https://en.wikivoyage.org/wiki/Bilbao%2FOld_Town', '', 'Trip.com', false]);
+  eq((await run([V('Q2')], () => { throw new Error('ricerche finite'); }))[0], [['Q2', 12, 'wikivoyage']]);   // se la ricerca non riesce resta il prezzo vecchio
+  const down = async () => new Response('', { status: 503 }); eq((await run([V('Q1')], () => { throw new Error('x'); }, down)).slice(0, 3), [[['Q1', null, '']], ['NQ1, Bilbao'], false]);
+  const lots = [...Array(9)].map((_, i) => V('Z' + i, 'Museo', i)), r2 = await run(lots, () => ({ error: 'niente' })); eq(r2[1], ['NZ8, Bilbao', 'NZ7, Bilbao', 'NZ6, Bilbao', 'NZ5, Bilbao', 'NZ4, Bilbao']);   // al massimo 5, le più note
+  const several = q => q.place_id ? shop(7, true) : { local_results: [{ place_id: 'lontano', gps_coordinates: { latitude: 43.3, longitude: -2.9 } }, { place_id: 'giusto', gps_coordinates: { latitude: 43.2631, longitude: -2.935 } }] };
+  eq([(await run([V('Z')], several)).slice(0, 2), (await run([{ ...V('mano:x'), c: null }], several)).slice(0, 2)], [[[['Z', 7, 'maps']], ['NZ, Bilbao', 'giusto']], [[['mano:x', null, '']], ['Nmano:x, Bilbao']]]);   // tra più risultati vale quello in quel punto
+  web.length = 0; await run([V('Q1', 'Museo', 1, [-2.935, 43.5]), V('Q2', 'Museo', 1, [-2.93, 43.51]), V('Q3')], () => ({})); eq(web.map(u => new URL(u).searchParams.get('ggscoord')), ['43.26|-2.94', '43.50|-2.94']);   // un’attrazione fuori città ha la sua guida
+  web.length = 0; eq(await S.prices({}, null, city, [], wikiOk), { list: [], ok: true }); eq(web.length, 0);
+  let busy = 2; const slow = async u => busy-- > 0 ? new Response('', { status: 429, headers: { 'retry-after': '0' } }) : wikiOk(u), kept = new Map(), box = { get: async k => kept.get(k), set: async (k, v) => kept.set(k, v) };
+  eq((await S.guide(city.center, box, slow)).length, 4); await S.guide(city.center, box, down); eq(kept.size, 1);   // si aspetta e si riprova; poi resta in memoria
 
   // ---------- richieste al server: memoria, errori, ricerche lunghe ----------
   const mem = new Map(), hits = [], R = (b, status = 200) => new Response(JSON.stringify(b), { status }); let next;
