@@ -1,22 +1,19 @@
-// Salvataggio locale (IndexedDB): trip e foto restano solo su questo dispositivo.
+// Salvataggio locale (IndexedDB): trip, foto e scelte restano solo su questo dispositivo.
 const DB = (() => {
-  const NAME = 'viaggi', VER = 1;
-  let dbp;
-  function open() {
-    if (!dbp) dbp = new Promise((res, rej) => {
-      const r = indexedDB.open(NAME, VER);
-      r.onupgradeneeded = () => {
-        const d = r.result;
-        if (!d.objectStoreNames.contains('trips')) d.createObjectStore('trips', { keyPath: 'id' });
-        if (!d.objectStoreNames.contains('photos')) d.createObjectStore('photos', { keyPath: 'id' });
-      };
+  // le scelte stanno in un database a parte: così quello di trip e foto non deve cambiare versione
+  const BASES = { viaggi: ['trips', 'photos'], 'viaggi-scelte': ['scelte'] }, opened = {};
+  function open(store) {
+    const name = Object.keys(BASES).find(n => BASES[n].includes(store));
+    if (!opened[name]) opened[name] = new Promise((res, rej) => {
+      const r = indexedDB.open(name, 1);
+      r.onupgradeneeded = () => { for (const s of BASES[name]) r.result.createObjectStore(s, { keyPath: 'id' }); };
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);
     });
-    return dbp;
+    return opened[name];
   }
   async function tx(store, mode, fn) {
-    const d = await open();
+    const d = await open(store);
     return new Promise((res, rej) => {
       const t = d.transaction(store, mode), s = t.objectStore(store);
       let out;
@@ -34,5 +31,7 @@ const DB = (() => {
     putPhoto: p => tx('photos', 'readwrite', s => s.put(p)),
     delPhoto: id => tx('photos', 'readwrite', s => s.delete(id)),
     allPhotos: () => tx('photos', 'readonly', s => s.getAll()),
+    allChoices: () => tx('scelte', 'readonly', s => s.getAll()),
+    putChoice: c => tx('scelte', 'readwrite', s => s.put(c)),
   };
 })();
