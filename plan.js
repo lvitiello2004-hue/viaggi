@@ -47,11 +47,16 @@ const PLAN = (() => {
   // ---------- costo generalizzato di una tratta ----------
   // leg: { dep, arr: ora locale, travel, wait: minuti in viaggio e di attesa tra una corsa e l'altra }
   // want: { mode, date, time }. Con mode 1 pesa partire prima dell'ora scelta, con mode 2 arrivare dopo.
-  function legCost(leg, want, p, people) {
+  function legHours(leg, want) {
     const target = wall(want.date + ' ' + want.time);
-    const early = want.mode === 1 ? Math.max(0, (target - wall(leg.dep)) / HOUR) : 0;
-    const late = want.mode === 2 ? Math.max(0, (wall(leg.arr) - target) / HOUR) : 0;
-    return people * (early * p.votEarly + late * p.votLate + leg.travel / 60 * p.votTravel + leg.wait / 60 * p.votLayover);
+    return {
+      early: want.mode === 1 ? Math.max(0, (target - wall(leg.dep)) / HOUR) : 0,
+      late: want.mode === 2 ? Math.max(0, (wall(leg.arr) - target) / HOUR) : 0, travel: leg.travel / 60, wait: leg.wait / 60,
+    };
+  }
+  function legCost(leg, want, p, people) {
+    const h = legHours(leg, want);
+    return people * (h.early * p.votEarly + h.late * p.votLate + h.travel * p.votTravel + h.wait * p.votLayover);
   }
 
   // ---------- aereo ----------
@@ -83,7 +88,8 @@ const PLAN = (() => {
     });
   }
   // soldi e tempo per gli aeroporti: 4 tragitti (casa-aeroporto e aeroporto-città, andata e ritorno) e 2 attese prima del volo
-  const airportExtra = (p, people) => ({ money: people * 4 * p.aptCost, time: people * (4 * p.aptMin + 2 * p.aptWait) / 60 * p.votApt });
+  const airportHours = p => (4 * p.aptMin + 2 * p.aptWait) / 60; // a testa
+  const airportExtra = (p, people) => ({ money: people * 4 * p.aptCost, time: people * airportHours(p) * p.votApt });
   async function flights(api, t, p) {
     const { from, to } = t.air, ids = (l, sep) => l.map(a => a.id).join(sep);
     if (from[0].id === to[0].id) throw problem(`Partenza e destinazione hanno lo stesso aeroporto (${from[0].id})`);
@@ -281,20 +287,35 @@ const PLAN = (() => {
     return /^\d+(\.\d*)?$/.test(v) && +v < 1e6 ? Math.round(v * 100) / 100 : NaN;
   }
 
-  // ---------- scelta dell’alloggio, da conservare sul dispositivo ----------
+  // ---------- scelte da conservare sul dispositivo ----------
   // una riga per ogni alternativa, nell’ordine in cui è stata proposta: dalle scelte vere si potranno ricavare i valori delle Preferenze.
   // Rifare la stessa ricerca nello stesso giorno, o cambiare idea dopo, aggiorna la scelta già salvata
-  function choice(plan) {
-    const { top, cats, rest = [] } = plan.hotels, round = (v, n) => v == null ? null : Math.round(v * n) / n;
+  const round = (v, n) => v == null ? null : Math.round(v * n) / n;
+  const situation = (plan, cosa) => ({
+    id: [plan.from.key, plan.to.key, plan.start, plan.end, plan.adults, plan.kids.join('-'), plan.rooms, new Date(plan.when).toISOString().slice(0, 10), ...(cosa === 'alloggio' ? [] : [cosa])].join('|'), cosa, data: new Date().toISOString(),
+    viaggio: { da: plan.from.name, a: plan.to.name, paese: plan.to.cc, partenza: plan.start, ritorno: plan.end, notti: plan.nights, persone: plan.people, adulti: plan.adults, eta: [...plan.kids], camere: plan.rooms },
+    preferenze: { ...plan.prefs },
+  });
+  function lodgingChoice(plan) {
+    const { top, cats, rest = [] } = plan.hotels;
     const row = gruppo => h => ({
       tipo: h.type, categoria: h.cat, prezzoNotte: round(h.price / plan.nights, 100), kmCentro: round(h.centre, 1000), kmMezzi: round(h.transit, 1000), voto: h.score, recensioni: h.reviews,
       cancellazioneGratuita: h.free || plan.free === true, gruppo, scelto: h.id === plan.pick.hotel, sceltoPrima: h.id === plan.pick.before,
     });
-    return {
-      id: [plan.from.key, plan.to.key, plan.start, plan.end, plan.adults, plan.kids.join('-'), plan.rooms, new Date(plan.when).toISOString().slice(0, 10)].join('|'), data: new Date().toISOString(),
-      viaggio: { da: plan.from.name, a: plan.to.name, paese: plan.to.cc, partenza: plan.start, ritorno: plan.end, notti: plan.nights, persone: plan.people, adulti: plan.adults, eta: [...plan.kids], camere: plan.rooms },
-      preferenze: { ...plan.prefs }, alternative: [...top.map(row('migliori')), ...cats.flatMap(c => c.items).map(row('categoria')), ...rest.map(row('altri'))],
-    };
+    return { ...situation(plan, 'alloggio'), alternative: [...top.map(row('migliori')), ...cats.flatMap(c => c.items).map(row('categoria')), ...rest.map(row('altri'))] };
+  }
+  // prezzi per tutto il gruppo; ore a testa, andata più ritorno: sono le voci del costo generalizzato, senza il loro valore in euro
+  function modeChoice(plan) {
+    const s = situation(plan, 'trasporto'), conta = w => w.mode === 1 ? 'partenza' : 'arrivo', time = x => String(x).slice(0, 16).replace('T', ' ');
+    Object.assign(s.viaggio, { km: Math.round(dist(plan.from.center, plan.to.center)), contaAndata: conta(plan.out), oraAndata: plan.out.time, contaRitorno: conta(plan.back), oraRitorno: plan.back.time });
+    return { ...s, alternative: plan.modes.map(m => {
+      const h = [legHours(m.out, { ...plan.out, date: plan.start }), legHours(m.back, { ...plan.back, date: plan.end })], tot = k => round(h[0][k] + h[1][k], 1000);
+      return {
+        mezzo: m.mode, prezzoBiglietti: round(m.price, 100), costoAeroporti: round(m.extra, 100), oreViaggio: tot('travel'), oreScalo: tot('wait'), oreAnticipo: tot('early'), oreRitardo: tot('late'),
+        oreAeroporti: m.mode === 'aereo' ? round(airportHours({ ...DEFAULTS, ...plan.prefs }), 1000) : 0, cambi: m.out.changes + m.back.changes,
+        partenzaAndata: time(m.out.dep), arrivoAndata: time(m.out.arr), partenzaRitorno: time(m.back.dep), arrivoRitorno: time(m.back.arr), scelto: m.mode === plan.pick.mode, sceltoPrima: m.mode === plan.pick.beforeMode,
+      };
+    }) };
   }
 
   // ---------- richieste al server ----------
@@ -381,6 +402,6 @@ const PLAN = (() => {
     };
   }
 
-  return { VERSION, DEFAULTS, CATS, MAX_GROUND, NO_TRANSIT, sum, median, dist, fold, nights, party, legCost, nearAirports, airports, parseFlights, airportExtra, flights, option, parseTrains, parseBuses, groundOptions, trains, buses, category, km, parseHotels, scoreCost, rankHotels, pickHotels, hotels, touristZone, currencyOf, parsePrice, food, mealsFor, allHotels, hotelById, budget, amount, choice, serverUrl, longDate, explain, client };
+  return { VERSION, DEFAULTS, CATS, MAX_GROUND, NO_TRANSIT, sum, median, dist, fold, nights, party, legCost, nearAirports, airports, parseFlights, airportHours, airportExtra, flights, option, parseTrains, parseBuses, groundOptions, trains, buses, category, km, parseHotels, scoreCost, rankHotels, pickHotels, hotels, touristZone, currencyOf, parsePrice, food, mealsFor, allHotels, hotelById, budget, amount, lodgingChoice, modeChoice, serverUrl, longDate, explain, client };
 })();
 if (typeof module !== 'undefined') module.exports = PLAN;

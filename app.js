@@ -738,7 +738,7 @@ function openMenu() {
     <h3>Impostazioni</h3>
     <button class="tripItem" id="mnPrefs"><span><b>Preferenze dell’Utente</b><small>${home() ? `Città di residenza: ${esc(home().name)}` : 'Città di residenza, valore del tempo, budget'}</small></span><span class="chev">›</span></button>
     <h3>Backup</h3>
-    <p class="sub">Trip, foto e scelte degli alloggi sono salvati solo su questo dispositivo. Esporta un backup ogni tanto: se cancelli i dati del browser o cambi telefono, lo reimporti da qui.</p>
+    <p class="sub">Trip, foto e scelte di mezzi e alloggi sono salvati solo su questo dispositivo. Esporta un backup ogni tanto: se cancelli i dati del browser o cambi telefono, lo reimporti da qui.</p>
     <div class="row"><button class="ghost" id="exp">Esporta backup</button><label class="ghost" style="display:inline-grid;place-items:center;border-radius:14px;min-height:46px;padding:0 18px;font-weight:600;cursor:pointer">Importa backup<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
   `);
   $('#mnClose').onclick = closePage;
@@ -1148,15 +1148,16 @@ async function runPlan() {
     aereo: st.aereo.err, av: st.treni.err || noTrain || 'Nessun treno ad alta velocità sia all’andata sia al ritorno',
     treno: st.treni.err || noTrain || 'Nessun altro treno sia all’andata sia al ritorno', bus: st.bus.err || 'Nessun autobus FlixBus sia all’andata sia al ritorno',
   };
-  const old = f.tripId && trips.find(x => x.id === f.tripId), before = PLAN.hotelById(hotels, old?.plan?.pick.hotel)?.id || ''; // in un ricalcolo si ripropone l’alloggio di prima, se c’è ancora
+  // in un ricalcolo si ripropongono il mezzo e l’alloggio di prima, se ci sono ancora
+  const old = f.tripId && trips.find(x => x.id === f.tripId), before = PLAN.hotelById(hotels, old?.plan?.pick.hotel)?.id || '', beforeMode = modes.find(m => m.mode === old?.plan?.pick.mode)?.mode || '';
   const plan = {
     v: PLAN.VERSION, when: Date.now(), from, to: f.to, start: f.start, end: f.end, adults: f.adults, kids: [...f.kids], people: party.all, rooms: f.rooms, out: f.out, back: f.back,
     booked, nights: n, meals: PLAN.mealsFor(n), extra: p.extra, free: p.hFree,
     prefs: p, // le preferenze usate: serviranno a calibrarle sulle scelte fatte
     air: t.air || null, modes, why: none ? Object.fromEntries(Object.keys(MODES).filter(m => !modes.some(x => x.mode === m)).map(m => [m, none[m]])) : {},
-    hotels, whyHotels: st.alloggi?.err || '', food: food || { price: p.meal, n: 0, zone: [], src: 'preferenze', why: st.pasti.err }, pick: { mode: modes[0]?.mode || '', hotel: before, before },
+    hotels, whyHotels: st.alloggi?.err || '', food: food || { price: p.meal, n: 0, zone: [], src: 'preferenze', why: st.pasti.err }, pick: { mode: modes.length === 1 ? modes[0].mode : beforeMode, hotel: before, before, beforeMode },
   };
-  (hotels ? openLodging : openPlanResult)(old ? { ...old, start: f.start, end: f.end, plan } : { id: uid(), title: f.to.name, place: { key: f.to.key, name: f.to.name, type: f.to.type, cc: f.to.cc, bbox: f.to.bbox, center: f.to.center }, start: f.start, end: f.end, stops: [], transports: [], created: Date.now(), plan }, true);
+  ask(old ? { ...old, start: f.start, end: f.end, plan } : { id: uid(), title: f.to.name, place: { key: f.to.key, name: f.to.name, type: f.to.type, cc: f.to.cc, bbox: f.to.bbox, center: f.to.center }, start: f.start, end: f.end, stops: [], transports: [], created: Date.now(), plan }, 0);
 }
 const slimHome = h => ({ key: h.key, name: h.name, en: h.en, cc: h.cc, country: h.country, center: h.center });
 
@@ -1169,41 +1170,70 @@ function legHTML(name, l) {
   const stop = !l.changes ? 'diretto' : l.via?.length ? `${l.changes === 1 ? 'scalo' : l.changes + ' scali'} a ${l.via.join(', ')}` : l.changes === 1 ? '1 cambio' : `${l.changes} cambi`;
   return `<div class="leg"><i>${name}</i><span><b>${esc(l.dep.slice(11, 16))} – ${esc(l.arr.slice(11, 16))}${plus > 0 ? ` <sup>+${plus}</sup>` : ''}</b> · ${esc(duration(l.travel + l.wait))}, ${esc(stop)}<small>${esc(l.from)} → ${esc(l.to)}${l.by?.[0] ? ' · ' + esc(l.by.join(', ')) : ''}${l.code?.length ? ' ' + esc(l.code.join(' + ')) : ''}</small></span></div>`;
 }
-function modeHTML(m, plan) {
-  const on = plan.pick.mode === m.mode, row = (a, b) => `<tr><td>${a}</td><td>${eur(b)}</td></tr>`;
-  return `<div class="opt ${on ? 'on' : ''}"><button type="button" class="optBtn" data-mode="${esc(m.mode)}" aria-pressed="${on}"><span class="radio"></span><span class="optTop"><b>${MODES[m.mode]}</b>${m === plan.modes[0] ? '<em>migliore</em>' : ''}${m.extra ? `<small>${eur(m.price)} di biglietti e ${eur(m.extra)} per gli aeroporti</small>` : ''}</span><span class="optPrice">${eur(m.price + m.extra)}</span></button>
-    <div class="legs">${legHTML('Andata', m.out)}${legHTML('Ritorno', m.back)}</div>
-    <details><summary>Costo generalizzato ${eur(m.gen)}</summary><table>${row('Biglietti', m.price)}${m.extra ? row('Tragitti per gli aeroporti', m.extra) : ''}${row('Tempo di viaggio e orari', m.time)}${m.extraTime ? row('Tempo per gli aeroporti', m.extraTime) : ''}</table></details>
-    ${m.linkBack && m.linkBack !== m.link ? linkHTML(m.link, 'Vedi l’andata') + linkHTML(m.linkBack, 'Vedi il ritorno') : linkHTML(m.link, 'Vedi i biglietti')}</div>`;
-}
+const modeInfo = (m, p) => {
+  const h = m.mode === 'aereo' ? PLAN.airportHours({ ...PLAN.DEFAULTS, ...p.prefs }) : 0;
+  return [m.extra ? `${eur(m.price)} di biglietti e ${eur(m.extra)} per gli aeroporti` : '', h ? `circa ${duration(h * 60)} a testa tra tragitti e attese in aeroporto` : ''].filter(Boolean).join(' · ');
+};
+const legsHTML = m => `<div class="legs">${legHTML('Andata', m.out)}${legHTML('Ritorno', m.back)}</div>`;
+const ticketsHTML = m => m.linkBack && m.linkBack !== m.link ? linkHTML(m.link, 'Vedi l’andata') + linkHTML(m.linkBack, 'Vedi il ritorno') : linkHTML(m.link, 'Vedi i biglietti');
+const offHTML = p => Object.entries(p.why).map(([m, why]) => `<div class="opt off"><b>${MODES[m]}</b><small>${esc(why)}</small></div>`).join(''); // mezzi non disponibili, col motivo
 const kmText = v => v < 1 ? `${Math.round(v * 100) * 10}\u00a0m` : `${dec(v)}\u00a0km`;
 const hotelInfo = (h, plan) => [h.type, h.score ? `voto ${dec(h.score)}` : 'senza voto', h.centre != null ? `${kmText(h.centre)} dal centro` : '', h.transit != null ? `mezzi a ${kmText(h.transit)}` : '', h.free && !plan.free ? 'cancellazione gratuita' : ''].filter(Boolean).join(' · ');
-// un trip già salvato si aggiorna a ogni scelta; le scelte degli alloggi serviranno a calibrare le Preferenze
-const keepTrip = t => DB.putTrip(t).catch(() => toast('Il browser non permette di salvare dati'));
-const keepChoice = async p => { try { await DB.putChoice(PLAN.choice(p)); } catch (e) { console.error('scelta', e); } };
 const stayText = p => `per ${nightsText(p.nights)} e ${p.rooms === 1 ? '1 camera' : p.rooms + ' camere'}${p.free ? ', con cancellazione gratuita' : ''}`;
-// la domanda sull’alloggio: prima del budget (fresh) oppure da «Cambia alloggio». Il costo generalizzato qui non si mostra, per non influenzare la scelta
-function openLodging(t, fresh = true, back = () => renderPlanForm()) {
-  const p = t.plan, { top, cats, rest = [] } = p.hotels, all = PLAN.allHotels(p.hotels).sort((a, b) => a.gen - b.gen); let pick = PLAN.hotelById(p.hotels, p.pick.hotel);
-  const list = l => l.map(h => `<div class="opt"><button type="button" class="optBtn" data-hotel="${esc(h.id)}"><span class="radio"></span><span class="optTop"><b>${esc(h.name)}</b><small>${esc(hotelInfo(h, p))}</small></span><span class="optPrice">${eur(h.price)}${p.nights > 1 ? `<small>${eur(h.price / p.nights)} a notte</small>` : ''}</span></button>${linkHTML(h.link, 'Vedi su Booking')}</div>`).join('');
+
+// Domande prima del budget, una alla volta: quale mezzo (se ce n’è più di uno) e quale alloggio.
+// Il costo generalizzato qui non si mostra, per non influenzare la scelta; risposte e alternative serviranno a calibrare le Preferenze
+const keepTrip = t => DB.putTrip(t).catch(() => toast('Il browser non permette di salvare dati'));
+const keepChoice = async make => { try { await DB.putChoice(make()); } catch (e) { console.error('scelta', e); } };
+const questions = p => [p.modes.length > 1 && askMode, p.hotels && askLodging].filter(Boolean);
+function ask(t, i) {
+  const list = questions(t.plan);
+  if (i < 0) renderPlanForm();
+  else if (i >= list.length) openPlanResult(t, true);
+  else list[i](t, { label: i + 1 < list.length ? 'Continua' : 'Vedi il budget', back: () => ask(t, i - 1), next: () => ask(t, i + 1) });
+}
+const optionHTML = (id, name, info, price, each, more) => `<div class="opt"><button type="button" class="optBtn" data-pick="${esc(id)}"><span class="radio"></span><span class="optTop"><b>${esc(name)}</b>${info ? `<small>${esc(info)}</small>` : ''}</span><span class="optPrice">${eur(price)}${each ? `<small>${each}</small>` : ''}</span></button>${more}</div>`;
+// options: [{ id, name, price }], le alternative che si possono toccare in body; done(id) quando si va avanti
+function openQuestion(t, { title, body, options, picked, empty, done, label, back, next }) {
+  const p = t.plan; let on = options.find(x => x.id === picked);
   openPage(`
-    <div class="bar"><button class="iconBtn" id="bdBack">Indietro</button><span class="t">${esc(p.from.name)} → ${esc(p.to.name)}</span><span style="width:60px"></span></div>
-    <div id="planBed"><h2 style="margin-top:14px">Dove preferisci dormire?</h2>
-    <p class="sub">Tocca l’alloggio che sceglieresti: è quello che metto nel budget. Prezzi ${stayText(p)}.${rest.length ? ` In fondo ci sono tutti i ${all.length} alloggi trovati.` : ''}</p>
-    <div class="card"><h4 class="cardH">${top.length < 5 ? 'Gli alloggi trovati' : 'Le 5 soluzioni migliori'}</h4><p class="sub">L’ordine tiene conto di prezzo, posizione e voto.</p>${list(top)}</div>
-    ${cats.length ? `<div class="card"><h4 class="cardH">Le migliori per categoria</h4>${cats.map(c => `<h5>${esc(c.name)}</h5>${list(c.items)}`).join('')}</div>` : ''}
-    ${rest.length ? `<div class="card"><h4 class="cardH">Tutti i ${all.length} alloggi trovati</h4>${PLAN.CATS.map(([cat, name]) => [name, all.filter(h => h.cat === cat)]).filter(([, l]) => l.length).map(([name, l]) => `<details class="kind"><summary><span>${name}</span><i>${l.length}</i><span class="chev">›</span></summary>${list(l)}</details>`).join('')}</div>` : ''}
+    <div class="bar"><button class="iconBtn" id="askBack">Indietro</button><span class="t">${esc(p.from.name)} → ${esc(p.to.name)}</span><span style="width:60px"></span></div>
+    <div id="planAsk"><h2 style="margin-top:14px">${title}</h2>${body}
     <p class="note">Le alternative e la tua scelta restano salvate solo su questo dispositivo.</p></div>
-    <div class="foot bed"><p id="bdPick" aria-live="polite"></p><button class="btn plan" id="bdGo"></button></div>`);
+    <div class="foot ask"><p id="askPick" aria-live="polite"></p><button class="btn plan" id="askGo"></button></div>`);
   const draw = () => {
-    for (const b of document.querySelectorAll('#planBed [data-hotel]')) { const on = b.dataset.hotel === pick?.id; b.setAttribute('aria-pressed', on); b.parentElement.classList.toggle('on', on); }
-    $('#bdPick').innerHTML = pick ? `<b>${esc(pick.name)}</b><span>${eur(pick.price)}</span>` : '';
-    $('#bdGo').disabled = !pick; $('#bdGo').textContent = pick ? 'Vedi il budget' : 'Scegli un alloggio';
+    for (const b of document.querySelectorAll('#planAsk [data-pick]')) { const same = b.dataset.pick === on?.id; b.setAttribute('aria-pressed', same); b.parentElement.classList.toggle('on', same); }
+    $('#askPick').innerHTML = on ? `<b>${esc(on.name)}</b><span>${eur(on.price)}</span>` : '';
+    $('#askGo').disabled = !on; $('#askGo').textContent = on ? label : empty;
   };
-  $('#pageBody').onclick = e => { const b = e.target.closest('[data-hotel]'); if (b) { pick = PLAN.hotelById(p.hotels, b.dataset.hotel); draw(); } };
-  $('#bdBack').onclick = back;
-  $('#bdGo').onclick = () => { p.pick.hotel = pick.id; keepChoice(p); if (!fresh) keepTrip(t); openPlanResult(t, fresh); };
+  $('#pageBody').onclick = e => { // si può toccare tutto il riquadro, tranne i link
+    const b = !e.target.closest('a') && e.target.closest('.opt')?.querySelector('[data-pick]');
+    if (b) { on = options.find(x => x.id === b.dataset.pick); draw(); }
+  };
+  $('#askBack').onclick = back;
+  $('#askGo').onclick = () => { done(on.id); next(); };
   draw();
+}
+function askMode(t, go) {
+  const p = t.plan;
+  openQuestion(t, {
+    title: 'Come preferisci viaggiare?', empty: 'Scegli un mezzo', picked: p.pick.mode, options: p.modes.map(m => ({ id: m.mode, name: MODES[m.mode], price: m.price + m.extra })),
+    body: `<p class="sub">Tocca il mezzo che sceglieresti: è quello che metto nel budget. Prezzi di andata e ritorno per ${peopleText(p.people)}.</p>
+      <div class="card"><h4 class="cardH">Le alternative trovate</h4><p class="sub">L’ordine tiene conto di prezzo, durata e orari.</p>${p.modes.map(m => optionHTML(m.mode, MODES[m.mode], modeInfo(m, p), m.price + m.extra, p.people > 1 ? `${eur((m.price + m.extra) / p.people)} a testa` : '', legsHTML(m) + ticketsHTML(m))).join('')}${offHTML(p)}</div>`,
+    done: id => { p.pick.mode = id; keepChoice(() => PLAN.modeChoice(p)); }, ...go,
+  });
+}
+function askLodging(t, go) {
+  const p = t.plan, { top, cats, rest = [] } = p.hotels, all = PLAN.allHotels(p.hotels).sort((a, b) => a.gen - b.gen);
+  const list = l => l.map(h => optionHTML(h.id, h.name, hotelInfo(h, p), h.price, p.nights > 1 ? `${eur(h.price / p.nights)} a notte` : '', linkHTML(h.link, 'Vedi su Booking'))).join('');
+  openQuestion(t, {
+    title: 'Dove preferisci dormire?', empty: 'Scegli un alloggio', picked: p.pick.hotel, options: all,
+    body: `<p class="sub">Tocca l’alloggio che sceglieresti: è quello che metto nel budget. Prezzi ${stayText(p)}.${rest.length ? ` In fondo ci sono tutti i ${all.length} alloggi trovati.` : ''}</p>
+      <div class="card"><h4 class="cardH">${top.length < 5 ? 'Gli alloggi trovati' : 'Le 5 soluzioni migliori'}</h4><p class="sub">L’ordine tiene conto di prezzo, posizione e voto.</p>${list(top)}</div>
+      ${cats.length ? `<div class="card"><h4 class="cardH">Le migliori per categoria</h4>${cats.map(c => `<h5>${esc(c.name)}</h5>${list(c.items)}`).join('')}</div>` : ''}
+      ${rest.length ? `<div class="card"><h4 class="cardH">Tutti i ${all.length} alloggi trovati</h4>${PLAN.CATS.map(([cat, name]) => [name, all.filter(h => h.cat === cat)]).filter(([, l]) => l.length).map(([name, l]) => `<details class="kind"><summary><span>${name}</span><i>${l.length}</i><span class="chev">›</span></summary>${list(l)}</details>`).join('')}</div>` : ''}`,
+    done: id => { p.pick.hotel = id; keepChoice(() => PLAN.lodgingChoice(p)); }, ...go,
+  });
 }
 const SLICE = { trasporto: '#338ced', alloggio: '#e76624', pasti: '#00a888', imprevisti: '#d28e05' };
 function pieHTML(b) {
@@ -1252,42 +1282,45 @@ function planCardHTML(t) {
 function openPlanResult(t, fresh = false) {
   const p = t.plan, f = p.food, own = p.booked || {};
   const card = (title, body) => `<div class="card"><h4 class="cardH">${title}</h4>${body}</div>`, mine = k => `<p class="sub">${k === 'trasporto' ? 'Hai già prenotato il viaggio' : 'Hai già prenotato un posto per dormire'}. Se la spesa cambia, scrivila qui.</p>${spentHTML(k, spentText(own[k]))}`;
+  const way = () => {
+    if ('trasporto' in own) return mine('trasporto');
+    const left = (total, ...l) => l.reduce((a, x) => a - Math.round(x), Math.round(total)); // il tempo pareggia gli arrotondamenti: le voci danno il totale scritto
+    const m = p.modes.find(x => x.mode === p.pick.mode), many = p.modes.length > 1, row = (name, ...v) => `<tr><td>${name}</td>${v.map(x => `<td>${eur(x)}</td>`).join('')}</tr>`;
+    return `${m ? `<p class="sub">Prezzo di andata e ritorno per ${peopleText(p.people)}.</p><div class="opt solo"><div class="vrow"><span>${MODES[m.mode]}<small>${esc(modeInfo(m, p))}</small></span><b>${eur(m.price + m.extra)}</b></div>${legsHTML(m)}
+        <details><summary>Costo generalizzato ${eur(m.gen)}</summary><table>${row('Biglietti', m.price)}${m.extra ? row('Tragitti per gli aeroporti', m.extra) : ''}${row('Tempo di viaggio e orari', left(m.gen, m.price, m.extra, m.extraTime))}${m.extraTime ? row('Tempo per gli aeroporti', m.extraTime) : ''}</table></details>
+        ${many ? `<details><summary>Confronto tra i mezzi</summary><p class="sub">Il totale è il costo generalizzato: prezzo più valore del tempo, secondo le tue Preferenze.</p><table><tr><td></td><td>Prezzo</td><td>Tempo</td><td>Totale</td></tr>${p.modes.map(x => row(MODES[x.mode], x.price + x.extra, left(x.gen, x.price + x.extra), x.gen)).join('')}</table></details>` : ''}${ticketsHTML(m)}</div>` : ''}
+      ${many ? `<button class="ghost wide" id="prMode" style="margin-top:8px">${m ? 'Cambia mezzo' : 'Scegli un mezzo'}</button>` : offHTML(p)}`;
+  };
   const bed = () => {
     if ('alloggio' in own) return mine('alloggio');
     if (!p.hotels) return `<p class="empty">${esc(p.whyHotels)}.</p>`;
     const h = PLAN.hotelById(p.hotels, p.pick.hotel);
     return `${h ? `<p class="sub">Prezzo ${stayText(p)}.</p><div class="vrow" style="border:0;padding-bottom:0"><span>${esc(h.name)}<small>${esc(hotelInfo(h, p))}</small><small>Costo generalizzato ${eur(h.gen)}</small></span><b>${eur(h.price)}</b></div>${linkHTML(h.link, 'Vedi su Booking')}` : ''}<button class="ghost wide" id="prBed" style="margin-top:8px">${h ? 'Cambia alloggio' : 'Scegli un alloggio'}</button>`;
   };
-  const draw = () => {
-    const y = $('#planRes') ? $('#page').scrollTop : 0, open = [...document.querySelectorAll('#planRes details')].map(d => d.open);
-    openPage(`
-      <div class="bar"><button class="iconBtn" id="prBack">${fresh ? 'Indietro' : 'Chiudi'}</button><span class="t">${esc(p.from.name)} → ${esc(p.to.name)}</span>${fresh ? '<button class="iconBtn" id="prSave">Salva</button>' : '<span style="width:60px"></span>'}</div>
-      <div id="planRes"><p class="sub" style="margin-top:12px">${esc(fmtRange(p.start, p.end))} · ${nightsText(p.nights)} · ${peopleText(p.people)}</p>
-      <div class="card" id="prBudget">${budgetHTML(p)}</div>
-      ${card('Come arrivare', 'trasporto' in own ? mine('trasporto') : `<p class="sub">In ordine di costo generalizzato: prezzo più valore del tempo. Tocca un mezzo per usarlo nel budget.</p>
-        ${p.modes.map(m => modeHTML(m, p)).join('')}${Object.entries(p.why).map(([m, why]) => `<div class="opt off"><b>${MODES[m]}</b><small>${esc(why)}</small></div>`).join('')}`)}
-      ${card('Dove dormire', bed())}
-      <div class="card"><h4 class="cardH">Mangiare</h4><div class="vrow"><span>${p.meals} ${p.meals === 1 ? 'pasto' : 'pasti'} a testa per ${peopleText(p.people)}<small>${f.src === 'maps' ? `${eur(f.price)} a pasto: prezzo mediano di ${f.n} ristoranti ${f.zone.length ? 'vicino a ' + esc(f.zone.join(', ')) : 'del centro'}` : `${eur(f.price)} a pasto, valore delle Preferenze${f.why ? ': ' + esc(f.why) : ''}`}</small></span><b>${eur(f.price * p.meals * p.people)}</b></div></div>
-      ${fresh ? '<button class="btn plan wide" id="prSave2">Salva nei miei trip</button>' : ''}</div>`);
-    $('#page').scrollTop = y;
-    document.querySelectorAll('#planRes details').forEach((d, i) => { if (open[i]) d.open = true; });
-    bindPie();
-    $('#prBack').onclick = () => !fresh ? openViewer(t.id) : p.hotels ? openLodging(t) : renderPlanForm();
-    if ($('#prBed')) $('#prBed').onclick = () => openLodging(t, fresh, () => openPlanResult(t, fresh));
-    if (fresh) $('#prSave').onclick = $('#prSave2').onclick = save;
-    $('#pageBody').onclick = e => { const b = e.target.closest('[data-mode]'); if (b) { p.pick.mode = b.dataset.mode; draw(); if (!fresh) keepTrip(t); } };
-    // la spesa si corregge senza rifare la ricerca: il grafico segue mentre si scrive
-    for (const el of document.querySelectorAll('[data-spent]')) {
-      el.oninput = () => { const v = PLAN.amount(el.value); if (!Number.isNaN(v)) { own[el.dataset.spent] = v; $('#prBudget').innerHTML = budgetHTML(p); bindPie(); } };
-      el.onchange = () => { if (Number.isNaN(PLAN.amount(el.value))) badSpent(); el.value = spentText(own[el.dataset.spent]); if (!fresh) keepTrip(t); };
-    }
-  };
   const save = async () => {
     t.updated = Date.now();
     try { await DB.putTrip(t); } catch { toast('Il browser non permette di salvare dati'); return; }
     askPersist(); await loadTrips(); toast('Viaggio salvato'); openViewer(t.id);
   };
-  draw();
+  openPage(`
+    <div class="bar"><button class="iconBtn" id="prBack">${fresh ? 'Indietro' : 'Chiudi'}</button><span class="t">${esc(p.from.name)} → ${esc(p.to.name)}</span>${fresh ? '<button class="iconBtn" id="prSave">Salva</button>' : '<span style="width:60px"></span>'}</div>
+    <div id="planRes"><p class="sub" style="margin-top:12px">${esc(fmtRange(p.start, p.end))} · ${nightsText(p.nights)} · ${peopleText(p.people)}</p>
+    <div class="card" id="prBudget">${budgetHTML(p)}</div>
+    ${card('Come arrivare', way())}
+    ${card('Dove dormire', bed())}
+    <div class="card"><h4 class="cardH">Mangiare</h4><div class="vrow"><span>${p.meals} ${p.meals === 1 ? 'pasto' : 'pasti'} a testa per ${peopleText(p.people)}<small>${f.src === 'maps' ? `${eur(f.price)} a pasto: prezzo mediano di ${f.n} ristoranti ${f.zone.length ? 'vicino a ' + esc(f.zone.join(', ')) : 'del centro'}` : `${eur(f.price)} a pasto, valore delle Preferenze${f.why ? ': ' + esc(f.why) : ''}`}</small></span><b>${eur(f.price * p.meals * p.people)}</b></div></div>
+    ${fresh ? '<button class="btn plan wide" id="prSave2">Salva nei miei trip</button>' : ''}</div>`);
+  bindPie();
+  $('#prBack').onclick = () => fresh ? ask(t, questions(p).length - 1) : openViewer(t.id);
+  const again = () => openPlanResult(t, fresh), change = q => q(t, { label: 'Vedi il budget', back: again, next: () => { if (!fresh) keepTrip(t); again(); } });
+  if ($('#prMode')) $('#prMode').onclick = () => change(askMode);
+  if ($('#prBed')) $('#prBed').onclick = () => change(askLodging);
+  if (fresh) $('#prSave').onclick = $('#prSave2').onclick = save;
+  // la spesa si corregge senza rifare la ricerca: il grafico segue mentre si scrive
+  for (const el of document.querySelectorAll('[data-spent]')) {
+    el.oninput = () => { const v = PLAN.amount(el.value); if (!Number.isNaN(v)) { own[el.dataset.spent] = v; $('#prBudget').innerHTML = budgetHTML(p); bindPie(); } };
+    el.onchange = () => { if (Number.isNaN(PLAN.amount(el.value))) badSpent(); el.value = spentText(own[el.dataset.spent]); if (!fresh) keepTrip(t); };
+  }
 }
 
 // ---------- avvio ----------

@@ -60,10 +60,22 @@ eq(['1.250,50', '1250.5', '1250,5', '1.250', '120.50', '80 €', ' 0 ', '1.234.5
 
 // ---------- scelta dell’alloggio conservata sul dispositivo ----------
 const h3 = { type: 'Hotel', cat: 'hotel', centre: 1.23456, transit: null, score: 8.4, reviews: 12, free: false }, picked = { ...plan, from: { key: 'a', name: 'Napoli' }, to: { key: 'b', name: 'Bilbao', cc: 'ES' }, start: '2027-02-26', end: '2027-03-01', nights: 3, adults: 2, kids: [4], rooms: 1, free: true, when: Date.UTC(2026, 11, 31, 15), prefs: { hCentre: 15 },
-  hotels: { top: [{ ...h3, id: 'x', price: 200 }], cats: [{ cat: 'ostello', items: [{ ...h3, id: 'y', price: 100 }] }], rest: [{ ...h3, id: 'z', price: 301 }] }, pick: { mode: 'aereo', hotel: 'z', before: 'y' } }, c1 = P.choice(picked);
+  hotels: { top: [{ ...h3, id: 'x', price: 200 }], cats: [{ cat: 'ostello', items: [{ ...h3, id: 'y', price: 100 }] }], rest: [{ ...h3, id: 'z', price: 301 }] }, pick: { mode: 'aereo', hotel: 'z', before: 'y' } }, c1 = P.lodgingChoice(picked);
 eq(c1.id, 'a|b|2027-02-26|2027-03-01|2|4|1|2026-12-31'); eq(c1.viaggio, { da: 'Napoli', a: 'Bilbao', paese: 'ES', partenza: '2027-02-26', ritorno: '2027-03-01', notti: 3, persone: 3, adulti: 2, eta: [4], camere: 1 }); eq(c1.preferenze, { hCentre: 15 });
 eq(c1.alternative.map(x => [x.prezzoNotte, x.gruppo, x.scelto, x.sceltoPrima]), [[66.67, 'migliori', false, false], [33.33, 'categoria', false, true], [100.33, 'altri', true, false]]);
 eq(c1.alternative[2], { tipo: 'Hotel', categoria: 'hotel', prezzoNotte: 100.33, kmCentro: 1.235, kmMezzi: null, voto: 8.4, recensioni: 12, cancellazioneGratuita: true, gruppo: 'altri', scelto: true, sceltoPrima: false });
+
+// ---------- scelta del mezzo conservata sul dispositivo: dalle ore salvate si deve poter rifare il costo generalizzato ----------
+near(P.airportHours(p), 8); near(P.airportExtra(p, 3).time, 3 * 8 * 10);   // 4 tragitti da un'ora e 2 attese da due ore
+const by3 = { mode: 2, date: '2027-03-01', time: '20:00' }, t3 = { out: by1, back: by3, party: { all: 3 } }, air3 = P.airportExtra(p, 3), modes = [
+  P.option('aereo', 300, { ...leg, changes: 1 }, { dep: '2027-03-01T18:00', arr: '2027-03-01T21:30', travel: 210, wait: 0, changes: 0 }, t3, p, { extra: air3.money, extraTime: air3.time }),
+  P.option('bus', 99.99, { dep: '2027-02-26 09:00', arr: '2027-02-27 08:30', travel: 1350, wait: 60, changes: 2 }, { dep: '2027-02-28 18:00', arr: '2027-03-01 17:00', travel: 1320, wait: 60, changes: 1 }, t3, p)];
+const place = (x, center) => ({ ...x, center }), moved = { ...picked, from: place(picked.from, [14.249, 40.836]), to: place(picked.to, [-2.935, 43.263]), out: { mode: 1, time: '08:00' }, back: { mode: 2, time: '20:00' }, modes, prefs: p, pick: { mode: 'bus', beforeMode: 'aereo' } }, c2 = P.modeChoice(moved);
+eq([c1.cosa, c2.cosa, c2.id], ['alloggio', 'trasporto', c1.id + '|trasporto']); eq(c2.viaggio, { ...c1.viaggio, km: Math.round(P.dist(moved.from.center, moved.to.center)), contaAndata: 'partenza', oraAndata: '08:00', contaRitorno: 'arrivo', oraRitorno: '20:00' });
+eq(c2.alternative[0], { mezzo: 'aereo', prezzoBiglietti: 300, costoAeroporti: 120, oreViaggio: 6.5, oreScalo: 1.5, oreAnticipo: 1.5, oreRitardo: 1.5, oreAeroporti: 8, cambi: 1,
+  partenzaAndata: '2027-02-26 06:30', arrivoAndata: '2027-02-26 12:00', partenzaRitorno: '2027-03-01 18:00', arrivoRitorno: '2027-03-01 21:30', scelto: false, sceltoPrima: true });
+eq(c2.alternative.map(a => [a.mezzo, a.oreViaggio, a.oreScalo, a.oreAnticipo, a.oreRitardo, a.oreAeroporti, a.cambi, a.scelto, a.sceltoPrima])[1], ['bus', 44.5, 2, 0, 0, 0, 3, true, false]);
+modes.forEach((m, i) => { const a = c2.alternative[i]; near(a.prezzoBiglietti + a.costoAeroporti + 3 * (a.oreViaggio * p.votTravel + a.oreScalo * p.votLayover + a.oreAnticipo * p.votEarly + a.oreRitardo * p.votLate + a.oreAeroporti * p.votApt), m.gen, m.mode); });
 
 // ---------- aeroporti: il più vicino sempre, gli altri entro la distanza scelta e senza frontiere da passare ----------
 const near2 = (c, km = 60) => P.nearAirports(AIR, c, km).map(a => a.id), at = { napoli: [14.249, 40.836], salerno: [14.766, 40.678], bilbao: [-2.935, 43.263], londra: [-.128, 51.507] };
