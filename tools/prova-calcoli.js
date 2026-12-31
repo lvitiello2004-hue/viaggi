@@ -54,9 +54,12 @@ eq(P.touristZone([sight(99, 'Isolato', 'Museo', [-2.90, 43.263]), sight(90, 'Age
 eq(P.touristZone(null, [1, 2]), { at: [1, 2], names: [] });
 
 // ---------- budget: base + imprevisti ----------
-const plan = { modes: [{ mode: 'aereo', price: 300, extra: 120 }], hotels: { top: [{ id: 'x', price: 200 }], cats: [] }, food: { price: 30 }, meals: 3, people: 3, extra: 20, nights: 2, pick: { mode: 'aereo', hotel: 'x' } };
+const plan = { modes: [{ mode: 'aereo', price: 300, extra: 120 }], hotels: { top: [{ id: 'x', price: 200 }], cats: [] }, food: { price: 30, src: 'maps' }, meals: 3, people: 3, extra: 20, nights: 2, pick: { mode: 'aereo', hotel: 'x' } };
 eq(P.budget(plan).items.map(i => Math.round(i.val)), [420, 200, 270, 178]); near(P.budget(plan).total, 890 * 1.2); eq(P.budget(plan).missing, []);
-eq(P.budget({ ...plan, pick: {} }).missing, ['trasporto', 'alloggio']); eq(P.budget({ ...plan, nights: 0, pick: { mode: 'aereo' } }).missing, []);
+eq(P.budget({ ...plan, pick: {} }).missing, ['trasporto', 'alloggio']); eq(P.budget(plan).food, true);
+// senza i prezzi dei ristoranti i pasti escono dal conto, anche nei viaggi salvati quando si usava un valore delle Preferenze
+for (const food of [{ price: null, src: '', why: 'x' }, { price: 30, src: 'preferenze' }]) { const b = P.budget({ ...plan, food }); eq([b.items.map(i => i.k).join(), Math.round(b.total * 100) / 100, b.food, b.missing], ['trasporto,alloggio,imprevisti', 744, false, []]); }
+ eq(P.budget({ ...plan, nights: 0, pick: { mode: 'aereo' } }).missing, []);
 // già prenotato: conta la spesa scritta dall’utente, senza spesa resta fuori dal totale; 0 è una spesa (si dorme da amici)
 const own = (booked, more) => { const b = P.budget({ ...plan, modes: [], hotels: null, pick: { mode: '', hotel: '' }, booked, ...more }); return [b.items.slice(0, 2).map(i => i.val), Math.round(b.total * 100) / 100, b.missing, b.unpaid]; };
 eq(own({ trasporto: 240.5, alloggio: 0 }), [[240.5, 0], (240.5 + 270) * 1.2, [], []]); eq(own({ trasporto: null, alloggio: 300 }), [[null, 300], 570 * 1.2, [], ['trasporto']]);
@@ -111,6 +114,17 @@ eq(c2.alternative[0], { mezzo: 'aereo', prezzoBiglietti: 300, costoAeroporti: 12
 eq(c2.alternative.map(a => [a.mezzo, a.oreViaggio, a.oreScalo, a.oreAnticipo, a.oreRitardo, a.oreAeroporti, a.cambi, a.scelto, a.proposto])[1], ['bus', 44.5, 2, 0, 0, 0, 3, true, false]);
 modes.forEach((m, i) => { const a = c2.alternative[i]; near(a.prezzoBiglietti + a.costoAeroporti + 3 * (a.oreViaggio * p.votTravel + a.oreScalo * p.votLayover + a.oreAnticipo * p.votEarly + a.oreRitardo * p.votLate + a.oreAeroporti * p.votApt), m.gen, m.mode); });
 const ranked2 = P.option('bus', 99.99, modes[1].out, modes[1].back, t3, { ...p, rankModes: ['av', 'treno', 'aereo', 'bus'], stepMode: 10 }); eq(ranked2.pref, 3 * 3 * 10); near(ranked2.gen, modes[1].gen + 90);   // tre persone, quarto posto
+
+// ---------- già prenotato: durate scritte a mano, e nella calibrazione solo dati completi ----------
+eq([['', ''], [' ', undefined], ['2', ''], ['', '45'], ['1', '30'], ['0', '90'], ['0', '0']].map(x => P.minutes(...x)), [null, null, 120, 45, 90, 90, 0]);
+eq([['-1', '0'], ['1.5', ''], ['', 'x'], ['1e2', '']].map(x => P.minutes(...x)), [NaN, NaN, NaN, NaN]);
+const going = { mode: 'aereo', travel: 80, wait: null }, coming = { mode: 'altro', travel: 600, wait: 45 }, had = (booked, h, more) => ({ ...moved, booked: { trasporto: null, alloggio: null, ...booked }, had: h, ...more });
+const b1 = P.bookedChoice(had({ trasporto: 120 }, { out: going, back: coming, cat: '' }), 'trasporto'), b2 = P.bookedChoice(had({ alloggio: 300 }, { out: null, back: null, cat: 'ostello' }), 'alloggio');
+eq([b1.id, b1.cosa, b1.giaPrenotato, b1.viaggio.km], [c2.id, 'trasporto', true, c2.viaggio.km]); eq(b1.alternative, [{ mezzoAndata: 'aereo', mezzoRitorno: 'altro', prezzoBiglietti: 120, oreViaggioAndata: 1.333, oreScaloAndata: 0, oreViaggioRitorno: 10, oreScaloRitorno: .75, scelto: true }]);
+eq([b2.id, b2.cosa, b2.giaPrenotato, b2.alternative], [c1.id, 'alloggio', true, [{ categoria: 'ostello', prezzoNotte: 300 / moved.nights, scelto: true }]]);
+eq([had({}, { out: going, back: coming }), had({ trasporto: 120 }, { out: going, back: null }), had({ trasporto: 120 }, { out: { ...going, mode: '' }, back: coming }), had({ trasporto: 120 }, { out: going, back: { ...coming, travel: null } }), had({ trasporto: 120 }), had({ trasporto: 0 }, { out: { ...going, travel: 0 }, back: coming })].map(x => P.bookedChoice(x, 'trasporto')), Array(6).fill(null));
+eq([had({ alloggio: null }, { cat: 'hotel' }), had({ alloggio: 300 }, { cat: '' }), had({ alloggio: 300 }), had({ alloggio: 0 }, { cat: 'hotel' }, { nights: 0 })].map(x => P.bookedChoice(x, 'alloggio')), Array(4).fill(null));
+eq(P.bookedChoice(had({ trasporto: 0 }, { out: going, back: coming }), 'trasporto').alternative[0].prezzoBiglietti, 0);   // un viaggio regalato è un dato completo
 
 // ---------- aeroporti: il più vicino sempre, gli altri entro la distanza scelta e senza frontiere da passare ----------
 const near2 = (c, km = 60) => P.nearAirports(AIR, c, km).map(a => a.id), at = { napoli: [14.249, 40.836], salerno: [14.766, 40.678], bilbao: [-2.935, 43.263], londra: [-.128, 51.507] };
@@ -193,6 +207,31 @@ eq(['viaggi.x.workers.dev', 'https://viaggi.x.workers.dev/', 'http://viaggi.x.wo
 
   let busy = 2; const slow = async u => { if (--busy === 1) throw new TypeError('rete'); return busy === 0 ? new Response('', { status: 429, headers: { 'retry-after': '0' } }) : wikiOk(u); }, kept = new Map(), box = { get: async k => kept.get(k), set: async (k, v) => kept.set(k, v) };
   eq((await S.guide(city.center, box, slow)).length, 4); await S.guide(city.center, box, down); eq(kept.size, 1);   // si aspetta e si riprova; poi resta in memoria
+
+  // ---------- indirizzi delle attrazioni e collegamento a Google Maps ----------
+  eq([S.street({ road: 'Via Brera', house_number: '28;30', postcode: '20121', city: 'Milano' }), S.street({ road: '-1', pedestrian: 'Piazza del Duomo', town: 'Milano' }), S.street({ quarter: 'Posillipo', suburb: 'Municipalità 1', city: 'Napoli' }), S.street({ postcode: '00120', country: 'Città del Vaticano' }), S.street()],
+    ['Via Brera 28/30, 20121 Milano', 'Piazza del Duomo, Milano', 'Posillipo, Napoli', '00120 Città del Vaticano', '']);
+  const mi = { name: 'Milano', center: [9.19, 45.464] }, place = (name, lon, lat, category, importance, address = { road: 'Via ' + name, city: 'X' }, more) => ({ name, lon: String(lon), lat: String(lat), category, importance, address, ...more });
+  const find = async (s, answers, to = mi) => { const asked = []; const r = await S.locate(s, to, async (p, what = 'search') => { asked.push(what === 'reverse' ? [what, p.lon, p.lat] : [p.q, p.viewbox]); return answers.shift(); }); return [r.addr, r.c, asked]; };
+  // col punto di Wikidata: vale il luogo con lo stesso codice, poi uno con una via; il punto non cambia
+  eq(await find({ id: 'Q1', n: 'Duomo', c: [9.19, 45.46] }, [[place('Fermata', 9, 45, 'railway', .9), place('Duomo', 9, 45, 'tourism', .1, undefined, { extratags: { wikidata: 'Q1' } })]]), ['Via Duomo, X', [9.19, 45.46], [['Duomo', '9.1860,45.4640,9.1940,45.4560']]]);
+  eq((await find({ id: 'Q1', n: 'Galleria', c: [9.19, 45.46] }, [[place('Galleria', 9, 45, 'tourism', .9, { road: '-1', city: 'X' }), place('B', 9, 45, 'amenity', .1, { road: '1F' }), place('Fermata', 9, 45, 'railway', .1), place('C', 9, 45, 'highway', .1)]]))[0], 'Via C, X');
+  // senza il codice vale il luogo, non la fermata con lo stesso nome, e la via è quella più vicina
+  eq((await find({ id: 'Q1', n: 'Torre', c: [9.19, 45.46] }, [[place('Fermata Torre', 9, 45, 'railway', .1, { road: 'Banchina 1' }), place('Torre', 9, 45, 'tourism', .1, { city: 'X' })], { address: { road: 'Via della Torre;Via B', city: 'X' } }]))[0], 'Via della Torre, X');
+  // senza una via (i parchi), o senza risultati, la strada più vicina
+  eq(await find({ id: 'Q1', n: 'Parco', c: [9.19, 45.46] }, [[place('Parco', 9, 45, 'leisure', .3, { suburb: 'S', city: 'X' })], place('', 0, 0, '', 0, { road: 'Via Vicina', postcode: '1', city: 'X' })]), ['Via Vicina, 1 X', [9.19, 45.46], [['Parco', '9.1860,45.4640,9.1940,45.4560'], ['reverse', 9.19, 45.46]]]);
+  eq((await find({ id: 'Q1', n: 'Parco', c: [9.19, 45.46] }, [[], { error: 'Unable to geocode' }]))[0], '');
+  // scritti a mano: prima in città, poi nei dintorni; nome diverso = non trovato
+  const byHand = (n, answers, to) => find({ id: 'mano:' + n, n }, answers, to), names = { namedetails: { 'name:it': 'Reggia di Caserta' } };
+  eq(await byHand('Acquario civico', [[place('Acquario Civico', 9.18, 45.47, 'tourism', .4)]]), ['Via Acquario Civico, X', [9.18, 45.47], [['Acquario civico', '9.0400,45.6140,9.3400,45.3140']]]);
+  eq(await byHand('Reggia di Caserta', [[place('Bar Reggia', 9.19, 45.464, 'amenity', 0)], [place('Svincolo Caserta', 9.3, 45.5, 'highway', .2), place('Palace', 9.43, 45.5, 'historic', .54, undefined, names)]]), ['Via Palace, X', [9.43, 45.5], [['Reggia di Caserta', '9.0400,45.6140,9.3400,45.3140'], ['Reggia di Caserta', '8.1900,46.4640,10.1900,44.4640']]]);
+  eq((await byHand('Duomo', [[place('Duomo', 9.1886, 45.4641, 'railway', .25)], [place('Duomo', 9.698, 45.05, 'amenity', .384)]]))[1], [9.1886, 45.4641]);   // la fermata in centro, non il duomo di un’altra città
+  eq((await byHand('Capri', [[place('Hotel Capri', 9.19, 45.464, 'tourism', 0)], [place('Capri', 9.4, 45.3, 'place', .6)]]))[1], [9.4, 45.3]);
+  eq(await byHand('Niente', [[place('Altro', 9, 45, 'tourism', .9)], []]), ['', null, [['Niente', '9.0400,45.6140,9.3400,45.3140'], ['Niente', '8.1900,46.4640,10.1900,44.4640']]]);
+  eq((await byHand('Trulli', [[]], { ...mi, wide: true }))[2], [['Trulli', '7.6900,46.9640,10.6900,43.9640']]);   // una regione si cerca una volta sola, in grande
+  await fails(S.locate({ id: 'Q1', n: 'A', c: [1, 2] }, mi, async () => { throw new Error('giù'); }), /giù/);   // un servizio fermo non diventa "non trovato"
+  eq([S.mapsLink({ id: 'Q1', n: "Sant'Ambrogio & Co", addr: 'Piazza 1, 20123 Milano' }, mi), S.mapsLink({ id: 'Q1', n: 'A', addr: '' }, mi), S.mapsLink({ id: 'mano:a', n: 'A', addr: 'Via B' }, mi)].map(u => new URL(u)).map(u => [u.origin + u.pathname, u.searchParams.get('api'), u.searchParams.get('query')]),
+    [["Sant'Ambrogio & Co, Piazza 1, 20123 Milano"], ['A, Milano'], ['A, Milano']].map(q => ['https://www.google.com/maps/search/', '1', ...q]));
 
   // ---------- richieste al server: memoria, errori, ricerche lunghe ----------
   const mem = new Map(), hits = [], R = (b, status = 200) => new Response(JSON.stringify(b), { status }); let next;

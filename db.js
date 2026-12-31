@@ -26,6 +26,8 @@ const DB = (() => {
   return {
     allTrips: () => tx('trips', 'readonly', s => s.getAll()),
     putTrip: t => tx('trips', 'readwrite', s => s.put(t)),
+    // cambia un trip salvato partendo dalla sua ultima versione: non cancella modifiche fatte nel frattempo e non fa tornare un trip eliminato
+    patchTrip: (id, change) => tx('trips', 'readwrite', s => { s.get(id).onsuccess = e => { const t = e.target.result; if (t && change(t)) s.put(t); }; }),
     delTrip: id => tx('trips', 'readwrite', s => s.delete(id)),
     getPhoto: id => tx('photos', 'readonly', s => s.get(id)),
     putPhoto: p => tx('photos', 'readwrite', s => s.put(p)),
@@ -33,5 +35,7 @@ const DB = (() => {
     allPhotos: () => tx('photos', 'readonly', s => s.getAll()),
     allChoices: () => tx('scelte', 'readonly', s => s.getAll()),
     putChoice: c => tx('scelte', 'readwrite', s => s.put(c)),
+    // toglie i dati di una prenotazione che non sono più completi; le scelte tra alternative vere restano
+    dropBooked: id => tx('scelte', 'readwrite', s => { s.get(id).onsuccess = e => { if (e.target.result?.giaPrenotato) s.delete(id); }; }),
   };
 })();
