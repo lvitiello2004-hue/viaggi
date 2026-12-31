@@ -1216,7 +1216,7 @@ async function runPlan() {
   }
   if (!alive()) return;
   const tooFar = () => { throw Object.assign(new Error(`Sono ${Math.ceil(away)} km in linea d’aria: oltre ${PLAN.MAX_GROUND} km treni e autobus non si cercano`), { kind: 'inutile' }); };
-  let sights = f.sights.map(s => s.src === 'tuo' ? s : { ...s, price: null, src: '' }); // un prezzo scritto dall’utente non si cerca di nuovo
+  let sights = f.sights.map(s => s.src === 'tuo' ? { ...s } : { ...s, price: null, src: '' }); // un prezzo scritto dall’utente non si cerca di nuovo
   const [air, rail, coach, hotels, food] = await Promise.all([
     track('aereo', async () => { const l = await loadAirports(); t.air = PLAN.airports(l, from.center, f.to.center, p.aptKm); return PLAN.flights(api, t, p); }),
     track('treni', async () => far ? tooFar() : PLAN.trains(api, t)),
@@ -1224,8 +1224,8 @@ async function runPlan() {
     track('alloggi', () => PLAN.hotels(api, t, p)),
     track('pasti', async () => PLAN.food(api, t, p, await within(POI.load(zoneOf(f.to), f.to.cc), 30e3).catch(() => null))), // i luoghi noti dicono dove sono i turisti
     track('biglietti', async () => {
-      const { list, ok } = await SIGHTS.prices(api, priceCache, f.to, sights.filter(s => s.src !== 'tuo'));
-      sights = sights.map(s => list.find(x => x.id === s.id) || s);
+      const { list, ok } = await SIGHTS.prices(api, priceCache, f.to, sights);
+      sights = list;
       if (!ok) throw Object.assign(new Error('Le fonti dei prezzi non rispondono: puoi scriverli tu nel budget'), { kind: 'servizio' });
     }),
   ]);
@@ -1326,6 +1326,7 @@ const sightsTotal = p => { const v = PLAN.budget(p).items.find(i => i.k === 'att
 function sightSource(s) {
   if (s.src === 'tuo') return 'Prezzo scritto da te';
   if (s.src === 'solito') return 'Di solito gratis';
+  if (s.src === 'compreso') return `Compreso nel biglietto di ${esc(s.who)}`;
   if (s.src === 'maps') return linkText(s.link, `Google Maps, ${s.who ? 'da ' + s.who : 'sito ufficiale'}`);
   if (s.src === 'wikivoyage') return linkText(s.link, `Wikivoyage, ${s.year || 'senza data'}`) + (s.year > new Date().getFullYear() - 3 ? '' : ': può essere cambiato');
   return 'Prezzo non trovato: se lo conosci scrivilo tu';
@@ -1361,7 +1362,7 @@ function openPlanResult(t, fresh = false) {
       : card(h.top.length < 5 ? 'Dove dormire' : 'Dove dormire: le 5 soluzioni migliori', `<p class="sub">Prezzi per ${nightsText(p.nights)} e ${p.rooms === 1 ? '1 camera' : p.rooms + ' camere'}${p.free ? ', con cancellazione gratuita' : ''}. L’ordine tiene conto di prezzo, posizione, voto${p.prefs?.rankHotels ? ' e del tuo ordine di preferenza' : ''}. Tocca un alloggio per usarlo nel budget.</p>${h.top.map(x => hotelHTML(x, p)).join('')}${extra ? `<h5>La tua scelta</h5>${hotelHTML(extra, p)}` : ''}`)
       + (h.cats.length ? card('Le migliori per categoria', h.cats.map(c => `<h5>${esc(c.name)}</h5>${c.items.map(x => hotelHTML(x, p)).join('')}`).join('')) : '')}
     <div class="card"><h4 class="cardH">Mangiare</h4><div class="vrow"><span>${p.meals} ${p.meals === 1 ? 'pasto' : 'pasti'} a testa per ${peopleText(p.people)}<small>${f.src === 'maps' ? `${eur(f.price)} a pasto: prezzo mediano di ${f.n} ristoranti ${f.zone.length ? 'vicino a ' + esc(f.zone.join(', ')) : 'del centro'}` : `${eur(f.price)} a pasto, valore delle Preferenze${f.why ? ': ' + esc(f.why) : ''}`}</small></span><b>${eur(f.price * p.meals * p.people)}</b></div></div>
-    ${p.sights?.length ? card('Cosa visitare', `<p class="sub">Biglietto intero a persona, uguale per tutti. Se un prezzo non è giusto, correggilo qui.</p>
+    ${p.sights?.length ? card('Cosa visitare', `<p class="sub">Biglietto intero a persona, uguale per tutti. Se un prezzo non è giusto, correggilo qui; se un biglietto vale per più posti, metti 0 agli altri.</p>
       ${p.sights.map((s, i) => `<div class="cat sight"><span><b id="lg-${i}">${esc(s.n)}</b><small>${sightSource(s)}</small></span><span class="unit euro"><input class="in short" inputmode="decimal" autocomplete="off" data-price="${i}" value="${esc(spentText(s.price))}" aria-labelledby="lg-${i}"><i>€</i></span></div>`).join('')}
       <div class="vrow"><span>Totale per ${peopleText(p.people)}</span><b id="prSights"></b></div>`) : ''}
     ${fresh ? '<button class="btn plan wide" id="prSave2">Salva nei miei trip</button>' : ''}</div>`);

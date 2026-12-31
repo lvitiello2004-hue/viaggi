@@ -180,7 +180,7 @@ input[type=date],input[type=time]{color-scheme:dark}
 .opt.off small{display:block}
 .optBtn{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;background:none;border:0;padding:8px 0;text-align:left}
 .optTop{flex:1}
-.optTop,.vrow>span{overflow-wrap:anywhere}
+.optTop,.vrow>span,.sight>span,.miss{overflow-wrap:anywhere}
 .optTop em{font-style:normal;font-size:12px;font-weight:600;color:var(--plan2);border:1px solid var(--plan2);border-radius:20px;padding:1px 8px;margin-left:8px;white-space:nowrap}
 .optTop small{display:block;color:var(--muted);font-size:13px;line-height:1.35;margin-top:2px}
 .optPrice{font-weight:700;font-size:18px;white-space:nowrap;text-align:right}

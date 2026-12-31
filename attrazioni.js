@@ -8,13 +8,34 @@ const SIGHTS = (({ dist, currencyOf, CODES }, { tokens }) => {
   const TOP = 500;                 // € a persona: oltre è un errore di lettura o una visita privata
   const WIKI = 'https://en.wikivoyage.org/';
   // si visitano dall'esterno: se Wikivoyage non indica un prezzo si contano gratis, senza spendere una ricerca
-  const OPEN = /^(piazza|ponte|mercato|fontana|obelisco|porta storica|murale|parco|quartiere|spiaggia|cascata|lago|canale|isola|montagna|collina|punto panoramico|area naturale|statua|scultura|monumento|strada|passaggio coperto|località|stazione|edificio pubblico|locale|pub)$/i;
-  // spesso gratis: si cercano, ma contano solo i biglietti ufficiali; quelli dei rivenditori qui sono quasi sempre visite guidate
-  const MAYBE = /^(cattedrale|basilica|monastero|cappella|chiesa|moschea|sinagoga|tempio|luogo di culto|giardino|arco di trionfo)$/i;
+  const OPEN = /^(piazza|ponte|mercato|fontana|obelisco|monumento|porta storica|parco|quartiere|spiaggia|lago|canale|isola|montagna|collina|strada|passaggio coperto|località|stazione|locale|pub)$/i;
+  // spesso gratis: si cercano, e se Google Maps conosce il posto ma non ha biglietti si contano gratis.
+  // Per quelli del primo elenco contano solo i biglietti ufficiali: quelli dei rivenditori sono quasi sempre visite guidate
+  const MAYBE = /^(cattedrale|basilica|monastero|cappella|chiesa|moschea|sinagoga|tempio|luogo di culto|giardino|arco di trionfo|edificio pubblico)$/i, VIEW = /^(cascata|area naturale|punto panoramico)$/i;
+  // luoghi e opere famose che si visitano con lo stesso biglietto (codici di Wikidata, prima quello principale)
+  const ONE = [
+    'Q10285 Q180212 Q200642',                             // Colosseo, Foro Romano, Palatino
+    'Q182955 Q2943 Q249449 Q774940 Q1439912 Q1452723 Q844675 Q567861 Q500242 Q465762 Q619135 Q667124', // Musei Vaticani: Cappella Sistina coi suoi affreschi, Stanze di Raffaello, Pinacoteca, Laocoonte…
+    'Q333906 Q408623',                                    // Musei Capitolini, Lupa
+    'Q10855544 Q179900',                                  // Galleria dell'Accademia di Firenze, David
+    'Q29286 Q866498 Q3094628 Q3867884 Q3757738',          // Palazzo Pitti e i suoi musei
+    'Q3699556 Q1140023 Q732511 Q1200696 Q684119',         // Firenze: Cupola del Brunelleschi, Campanile, Battistero, Museo dell'Opera, Santa Reparata
+    'Q128910 Q55388576 Q244952',                          // Ultima Cena, Museo del Cenacolo, Santa Maria delle Grazie
+    'Q23354 Q3867520 Q3905124 Q3867848 Q3928496 Q1878666', // Castello Sforzesco, i suoi musei, Pietà Rondanini
+    'Q189883 Q1470912 Q52517',                            // Venezia: Palazzo Ducale, Museo Correr, Ponte dei Sospiri
+    'Q637248 Q3523 Q374591 Q2555479 Q581804',             // Museo archeologico di Napoli: Gabinetto segreto, Ercole, Atlante e Toro Farnese
+    'Q897839 Q3697674',                                   // Cappella Sansevero, Cristo velato
+    'Q859732 Q3329345',                                   // Certosa e Museo di San Martino
+    'Q19675 Q151952 Q216402',                             // Louvre, Venere di Milo, Nike di Samotracia
+    'Q62378 Q918264 Q1528473',                            // Torre di Londra, Gioielli della Corona, Torre Bianca
+    'Q193369 Q5949 Q1437065 Q1535529 Q3506740',           // Castello di Praga: San Vito, San Giorgio, Vicolo d'Oro, Daliborka
+    'Q160236 Q1138030',                                   // Metropolitan Museum, The Cloisters
+  ].map(g => g.split(' '));
+  const kin = id => ONE.find(g => g.includes(id)) || [id];
   // non si propongono: tipi generici, servizi, zone, opere che stanno dentro i musei
   const DULL = /^(luogo di interesse|azienda|stadio|stazione|linea di|università|ospedale|edificio pubblico|locale|quartiere|località|canale|biblioteca|cimitero|statua|scultura|murale)/i;
-  // i luoghi più noti della destinazione, da toccare senza scrivere (tra le statue solo le più famose, come la Statua della Libertà)
-  const famous = (items, centre, km, n) => items.filter(i => dist(i.c, centre) <= km && (!DULL.test(i.d) || (/^statua/i.test(i.d) && i.s >= 100))).sort((a, b) => b.s - a.s).slice(0, n);
+  // i luoghi più noti della destinazione, da toccare senza scrivere (tra statue e affreschi solo i più famosi: Statua della Libertà, David, Ultima Cena)
+  const famous = (items, centre, km, n) => items.filter(i => dist(i.c, centre) <= km && (!DULL.test(i.d) || (/^(statua|murale)/i.test(i.d) && i.s >= 80))).sort((a, b) => b.s - a.s).slice(0, n);
 
   // ---------- prezzo scritto in una guida ----------
   const NUM = String.raw`\d{1,3}(?:[., \u00a0\u202f]\d{3})+(?!\d)(?:[.,]\d{1,2}(?!\d))?|\d+(?:[.,]\d{1,2}(?!\d))?`;
@@ -102,14 +123,15 @@ const SIGHTS = (({ dist, currencyOf, CODES }, { tokens }) => {
     await cache?.set(key, list, 30);
     return list;
   }
-  // la voce della guida che parla dello stesso luogo: stesso codice Wikidata, oppure stesso nome nello stesso posto
-  const bag = n => [...new Set(tokens(n))].sort();
+  // la voce della guida che parla dello stesso luogo: stesso codice Wikidata (o quello di un luogo con lo stesso biglietto), stesso nome, oppure nello stesso punto un nome in parte uguale
+  // ("Palazzo del Bargello" e "Bargello"). Per piazze, strade, quartieri e chiese no: Piazza del Duomo non è il Duomo, e il suo biglietto non serve
+  const CHURCH = /^(cattedrale|basilica|chiesa)$/i, bag = n => [...new Set(tokens(n))].sort();
   function match(s, list) {
     const far = l => s.c && l.c ? dist(s.c, l.c) : null, names = [s.n, ...(s.a || [])].map(bag), same = (a, b) => a.length === b.length && a.every((w, i) => w === b[i]);
     const inside = (a, b) => a.length && (a.every(w => b.includes(w)) || b.every(w => a.includes(w)));
     const by = test => list.filter(l => [l.n, l.x].filter(Boolean).some(n => names.some(m => test(m, bag(n)))));
-    const hit = [list.filter(l => l.w && l.w === s.id), by(same).filter(l => far(l) == null || far(l) < 1), by(inside).filter(l => far(l) != null && far(l) < .2)].find(l => l.length) || [];
-    return hit.sort((a, b) => b.e.localeCompare(a.e))[0]; // la più recente
+    const one = kin(s.id), hit = [list.filter(l => l.w && one.includes(l.w)), by(same).filter(l => far(l) == null || far(l) < 1), OPEN.test(s.d) || CHURCH.test(s.d) ? [] : by(inside).filter(l => far(l) != null && far(l) < .2)].find(l => l.length) || [];
+    return hit.sort((a, b) => b.e.localeCompare(a.e) || (b.w === s.id) - (a.w === s.id) || one.indexOf(a.w) - one.indexOf(b.w))[0]; // la più recente
   }
 
   // ---------- Google Maps ----------
@@ -125,19 +147,20 @@ const SIGHTS = (({ dist, currencyOf, CODES }, { tokens }) => {
   // null = Google Maps non conosce il posto; { value: null } = lo conosce ma non indica biglietti
   async function maps(api, s, to, local, spend) {
     const [lon, lat] = s.c || to.center, q = { engine: 'google_maps', hl: 'it', gl: 'it' };
-    const j = await api.search({ ...q, type: 'search', q: `${s.n}, ${to.name}`, ll: `@${lat.toFixed(5)},${lon.toFixed(5)},${s.c ? 17 : 13}z` }, 30);
+    const j = await api.search({ ...q, type: 'search', q: `${s.n}, ${to.name}`, ll: `@${lat.toFixed(5)},${lon.toFixed(5)},${s.c ? 17 : 13}z` }, 30, true);
     const read = p => p ? ticket(p, local) || { value: null } : null;
     if (j.place_results) return read(j.place_results);
     // più risultati: vale il primo che sta proprio in quel punto
     const r = (j.local_results || []).find(r => r.place_id && r.gps_coordinates && s.c && dist([r.gps_coordinates.longitude, r.gps_coordinates.latitude], s.c) < .3);
-    return r && spend() ? read((await api.search({ ...q, place_id: r.place_id }, 30)).place_results) : null;
+    return r && spend() ? read((await api.search({ ...q, place_id: r.place_id }, 30, true)).place_results) : null;
   }
 
   // ---------- tutte insieme ----------
-  // sights: [{ id, n: nome, a: altri nomi, d: tipo, c: [lon, lat], s: notorietà }]
-  // restituisce { list: le stesse con price (€ a persona, null = non trovato), src (wikivoyage, maps, solito = di solito gratis), year, link, who, ok: ha risposto almeno una fonte }
+  // sights: [{ id, n: nome, a: altri nomi, d: tipo, c: [lon, lat], s: notorietà }]; quelle con src 'tuo' hanno già il prezzo scritto dall'utente
+  // restituisce { list: le stesse con price (€ a persona, null = non trovato), src, year, link, who; ok: ha risposto almeno una fonte }
+  // src: wikivoyage, maps, solito = di solito gratis, compreso = nel biglietto di who
   async function prices(api, cache, to, sights, fetcher) {
-    if (!sights.length) return { list: [], ok: true };
+    if (sights.every(s => s.src === 'tuo')) return { list: sights, ok: true };
     const local = currencyOf(to.cc), spots = [to.center]; let rates, ok = false, left = MAPS;
     const euro = async (v, cur) => {
       if (v == null || !cur) return null;
@@ -148,23 +171,30 @@ const SIGHTS = (({ dist, currencyOf, CODES }, { tokens }) => {
     const list = [];
     for (const p of spots) try { list.push(...await guide(p, cache, fetcher)); ok = true; } catch { }
     const out = await Promise.all(sights.map(async s => {
+      if (s.src === 'tuo') return { ...s };
       const base = { id: s.id, n: s.n, a: s.a || [], d: s.d || '', c: s.c || null, s: s.s || 0 }, l = match(s, list), x = l && parsePrice(l.p, local), v = x && await euro(x.value, x.currency);
-      return v == null ? { ...base, price: null, src: '' } : { ...base, price: v, src: 'wikivoyage', year: +l.e.slice(0, 4) || null, link: `${WIKI}wiki/${encodeURIComponent(l.g.replace(/ /g, '_'))}`, old: !l.e || Date.now() - Date.parse(l.e) > OLD };
+      return v == null ? { ...base, price: null, src: '' } : { ...base, price: v, src: 'wikivoyage', year: +l.e.slice(0, 4) || null, link: `${WIKI}wiki/${encodeURIComponent(l.g.replace(/ /g, '_'))}`, l, old: !l.e || Date.now() - Date.parse(l.e) > OLD };
     }));
-    // prima quelle senza prezzo, poi quelle con un prezzo vecchio (un ingresso gratis di solito resta gratis); tra loro le più note
-    const spend = () => left > 0 && left-- > 0;
-    const ask = out.filter(x => x.price == null ? !OPEN.test(x.d) : x.old && x.price > 0).sort((a, b) => (a.price != null) - (b.price != null) || b.s - a.s);
+    // prima quelle senza prezzo, dopo le altre quelle spesso gratis, poi quelle con un prezzo vecchio (un ingresso gratis di solito resta gratis); tra loro le più note
+    const spend = () => left > 0 && left-- > 0, turn = x => x.price != null ? 2 : MAYBE.test(x.d) ? 1 : 0;
+    const rank = x => kin(x.id).indexOf(x.id), main = l => out.filter(x => x.l === l).sort((a, b) => rank(a) - rank(b) || b.s - a.s)[0]; // tra luoghi con lo stesso biglietto, quello principale
+    const ask = out.filter(x => x.src !== 'tuo' && (x.price == null ? !OPEN.test(x.d) : x.old && x.price > 0)).sort((a, b) => turn(a) - turn(b) || b.s - a.s)
+      .filter(x => !x.l || x === main(x.l)); // lo stesso biglietto si ricontrolla una volta sola
     await Promise.all(ask.filter(spend).map(async x => {
       try {
         let t = await maps(api, x, to, local, spend); ok = true;
         if (t && MAYBE.test(x.d) && !t.official) t = { value: null };
         const v = t && await euro(t.value, t.currency);
-        if (v != null) Object.assign(x, { price: v, src: 'maps', year: null, link: t.link, who: t.official ? '' : t.who, old: false });
-        else if (t && x.price == null && MAYBE.test(x.d)) Object.assign(x, { price: 0, src: 'solito' });
+        if (v != null) Object.assign(x, { price: v, src: 'maps', year: null, link: t.link, who: t.official ? '' : t.who });
+        else if (t && x.price == null && (MAYBE.test(x.d) || VIEW.test(x.d))) Object.assign(x, { price: 0, src: 'solito' });
       } catch { }
     }));
     for (const x of out) if (x.price == null && OPEN.test(x.d)) Object.assign(x, { price: 0, src: 'solito' });
-    return { list: out.map(({ old, ...x }) => x), ok: ok || !ask.length };
+    // un biglietto che vale per più luoghi si conta una volta: quello scritto dall'utente, poi il più caro di Google Maps, poi quello di Wikivoyage
+    const sure = x => ['tuo', 'maps'].indexOf(x.src) + 1 || 3;
+    for (const x of [...out].sort((a, b) => sure(a) - sure(b) || b.price - a.price || rank(a) - rank(b) || b.s - a.s)) if (x.price > 0 && x.src !== 'compreso')
+      for (const y of out) if (y !== x && y.src !== 'tuo' && y.src !== 'compreso' && (kin(x.id).includes(y.id) || (x.l && x.l === y.l))) Object.assign(y, { price: 0, src: 'compreso', who: x.n, year: null, link: '' });
+    return { list: out.map(({ old, l, ...x }) => x), ok: ok || !ask.length };
   }
   return { MAX, MAPS, famous, parsePrice, listings, guide, match, ticket, prices };
 })(typeof module === 'undefined' ? PLAN : require('./plan.js'), typeof module === 'undefined' ? POI : require('./poi.js'));

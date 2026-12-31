@@ -386,11 +386,12 @@ const PLAN = (() => {
       invites: () => call('/inviti'),
       invite: nome => call('/inviti', { body: { nome } }),
       uninvite: codice => call('/inviti?codice=' + encodeURIComponent(codice), { method: 'DELETE' }),
-      async search(params, days = 1) {
+      // empty: conserva anche la risposta "nessun risultato" (per ciò che non cambia da un giorno all'altro)
+      async search(params, days = 1, empty = false) {
         const u = new URLSearchParams();
         for (const k of Object.keys(params).sort()) if (params[k] !== '' && params[k] != null && params[k] !== 0) u.set(k, params[k]);
-        const j = await call('/cerca?' + u, { days, keep: x => !x.error });
-        if (j.error && !/any results/i.test(j.error)) throw problem('La ricerca non è riuscita: riprova più tardi', 'servizio');
+        const none = x => /any results/i.test(x.error), j = await call('/cerca?' + u, { days, keep: x => !x.error || (empty && none(x)) });
+        if (j.error && !none(j)) throw problem('La ricerca non è riuscita: riprova più tardi', 'servizio');
         return j;
       },
       // treni e autobus: una ricerca lunga si segue a tappe, finché il server restituisce i risultati
