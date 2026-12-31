@@ -191,7 +191,7 @@ eq(['viaggi.x.workers.dev', 'https://viaggi.x.workers.dev/', 'http://viaggi.x.wo
   // un’opera dentro un museo non si dice gratis; un belvedere senza biglietti sì, con un biglietto qualsiasi costa
   eq(await shared([V('A', 'Statua', 3), V('B', 'Punto panoramico', 2), V('C', 'Punto panoramico', 1)], q => /NC/.test(q.q) ? shop(40) : { place_results: {} }), [[[null, '', undefined], [0, 'solito', undefined], [40, 'maps', 'Trip.com']], ['NA, Bilbao', 'NB, Bilbao', 'NC, Bilbao']]);
 
-  let busy = 2; const slow = async u => busy-- > 0 ? new Response('', { status: 429, headers: { 'retry-after': '0' } }) : wikiOk(u), kept = new Map(), box = { get: async k => kept.get(k), set: async (k, v) => kept.set(k, v) };
+  let busy = 2; const slow = async u => { if (--busy === 1) throw new TypeError('rete'); return busy === 0 ? new Response('', { status: 429, headers: { 'retry-after': '0' } }) : wikiOk(u); }, kept = new Map(), box = { get: async k => kept.get(k), set: async (k, v) => kept.set(k, v) };
   eq((await S.guide(city.center, box, slow)).length, 4); await S.guide(city.center, box, down); eq(kept.size, 1);   // si aspetta e si riprova; poi resta in memoria
 
   // ---------- richieste al server: memoria, errori, ricerche lunghe ----------

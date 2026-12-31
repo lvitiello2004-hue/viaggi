@@ -1368,7 +1368,10 @@ function openPlanResult(t, fresh = false) {
     ${fresh ? '<button class="btn plan wide" id="prSave2">Salva nei miei trip</button>' : ''}</div>`);
   const draw = () => { $('#prBudget').innerHTML = budgetHTML(p); bindPie(); if ($('#prSights')) $('#prSights').textContent = sightsTotal(p); }; // il resto della pagina resta com’è
   draw();
-  $('#prBack').onclick = () => fresh ? renderPlanForm() : openViewer(t.id);
+  $('#prBack').onclick = () => {
+    if (!fresh) return openViewer(t.id);
+    const { booked, sights } = formFrom(t); Object.assign(pf, { booked, sights }); renderPlanForm(); // le cifre scritte qui restano nella prossima ricerca
+  };
   if (fresh) $('#prSave').onclick = $('#prSave2').onclick = save;
   $('#pageBody').onclick = e => { // si può toccare tutto il riquadro, tranne link e dettagli
     const b = !e.target.closest('a,summary,details') && e.target.closest('.opt')?.querySelector('[data-pick]');

@@ -112,13 +112,13 @@ const SIGHTS = (({ dist, currencyOf, CODES }, { tokens }) => {
     if (old) return old;
     const q = { action: 'query', format: 'json', formatversion: 2, origin: '*', generator: 'geosearch', ggscoord: `${lat.toFixed(2)}|${lon.toFixed(2)}`, ggsradius: 10000, ggslimit: 50, prop: 'revisions', rvprop: 'content', rvslots: 'main' };
     let r;
-    for (let i = 0; i < 3; i++) { // troppe richieste dalla stessa rete: si aspetta quanto chiede il servizio
-      r = await fetcher(`${WIKI}w/api.php?${new URLSearchParams(q)}`, { signal: AbortSignal.timeout?.(25e3) });
-      if (r.status !== 429) break;
-      await new Promise(ok => setTimeout(ok, Math.min(15, Math.max(2, +r.headers.get('retry-after') || 0)) * 1000));
+    for (let i = 0; i < 3; i++) { // troppe richieste dalla stessa rete: si aspetta quanto chiede il servizio (a volte il rifiuto arriva come errore di rete)
+      if (i) await new Promise(ok => setTimeout(ok, Math.min(25, Math.max(2, +r?.headers.get('retry-after') || 0)) * 1000));
+      try { r = await fetcher(`${WIKI}w/api.php?${new URLSearchParams(q)}`, { signal: AbortSignal.timeout?.(25e3) }); } catch (e) { r = null; if (e.name === 'TimeoutError') break; }
+      if (r && r.status !== 429) break;
     }
-    const j = r.ok ? await r.json() : null;
-    if (!j || j.error) throw new Error('Wikivoyage ' + r.status);
+    const j = r?.ok ? await r.json() : null;
+    if (!j || j.error) throw new Error('Wikivoyage ' + (r?.status || 'non risponde'));
     const list = (j.query?.pages || []).flatMap(p => listings(p.revisions?.[0]?.slots?.main?.content || '', p.title));
     await cache?.set(key, list, 30);
     return list;
