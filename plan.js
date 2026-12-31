@@ -13,6 +13,8 @@ const PLAN = (() => {
     hCentre: 15, hTransit: 10,                              // €/km a notte: dal centro, dai mezzi pubblici
     hPoint: 5, hLow: 15, hFree: true,                       // € a notte per ogni punto sotto il 10 e sotto il 7; solo cancellazione gratuita
     meal: 30, extra: 20,                                    // € a pasto se mancano i dati; % di imprevisti
+    rankModes: null, stepMode: 10,                          // mezzi dal preferito all’ultimo (null = nessun ordine); € a persona per ogni posto più in basso
+    rankHotels: null, stepHotel: 5,                         // lo stesso per le categorie di alloggi, € a notte
   };
   const LOW = 7;            // sotto questo voto ogni punto pesa hLow invece di hPoint
   const NO_TRANSIT = 1;     // km dai mezzi pubblici se Booking non li indica (li mostra solo quando sono vicini)
@@ -35,6 +37,8 @@ const PLAN = (() => {
   const wall = s => Date.parse(String(s).slice(0, 16).replace(' ', 'T') + 'Z'); // ora dell'orologio nel posto, senza fuso
   const nights = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
   const best = (list, cost) => list.reduce((m, x) => { const c = cost(x); return !m || c < m.c || (c === m.c && x.price < m.x.price) ? { x, c } : m; }, null);
+  // valore in euro dell’ordine di preferenza: il primo posto non costa nulla, ogni posto più in basso aggiunge step
+  const rankCost = (order, step, id) => Array.isArray(order) && order.length ? (order.includes(id) ? order.indexOf(id) : order.length) * step : 0;
   const problem = (text, kind = 'vuoto') => Object.assign(new Error(text), { kind });
 
   // viaggiatori: per gli aerei è adulto chi ha almeno 12 anni, per FlixBus chi ne ha almeno 15
@@ -47,11 +51,16 @@ const PLAN = (() => {
   // ---------- costo generalizzato di una tratta ----------
   // leg: { dep, arr: ora locale, travel, wait: minuti in viaggio e di attesa tra una corsa e l'altra }
   // want: { mode, date, time }. Con mode 1 pesa partire prima dell'ora scelta, con mode 2 arrivare dopo.
-  function legCost(leg, want, p, people) {
+  function legHours(leg, want) {
     const target = wall(want.date + ' ' + want.time);
-    const early = want.mode === 1 ? Math.max(0, (target - wall(leg.dep)) / HOUR) : 0;
-    const late = want.mode === 2 ? Math.max(0, (wall(leg.arr) - target) / HOUR) : 0;
-    return people * (early * p.votEarly + late * p.votLate + leg.travel / 60 * p.votTravel + leg.wait / 60 * p.votLayover);
+    return {
+      early: want.mode === 1 ? Math.max(0, (target - wall(leg.dep)) / HOUR) : 0,
+      late: want.mode === 2 ? Math.max(0, (wall(leg.arr) - target) / HOUR) : 0, travel: leg.travel / 60, wait: leg.wait / 60,
+    };
+  }
+  function legCost(leg, want, p, people) {
+    const h = legHours(leg, want);
+    return people * (h.early * p.votEarly + h.late * p.votLate + h.travel * p.votTravel + h.wait * p.votLayover);
   }
 
   // ---------- aereo ----------
@@ -83,7 +92,8 @@ const PLAN = (() => {
     });
   }
   // soldi e tempo per gli aeroporti: 4 tragitti (casa-aeroporto e aeroporto-città, andata e ritorno) e 2 attese prima del volo
-  const airportExtra = (p, people) => ({ money: people * 4 * p.aptCost, time: people * (4 * p.aptMin + 2 * p.aptWait) / 60 * p.votApt });
+  const airportHours = p => (4 * p.aptMin + 2 * p.aptWait) / 60; // a testa
+  const airportExtra = (p, people) => ({ money: people * 4 * p.aptCost, time: people * airportHours(p) * p.votApt });
   async function flights(api, t, p) {
     const { from, to } = t.air, ids = (l, sep) => l.map(a => a.id).join(sep);
     if (from[0].id === to[0].id) throw problem(`Partenza e destinazione hanno lo stesso aeroporto (${from[0].id})`);
@@ -102,10 +112,10 @@ const PLAN = (() => {
     const name = id => { const a = [...from, ...to].find(a => a.id === id); return a ? `${a.name} (${id})` : id; }, named = l => ({ ...l, from: name(l.from), to: name(l.to) });
     return [option('aereo', back.x.price, named(leg), named(back.x.leg), t, p, { extra: x.money, extraTime: x.time, link: /^https:\/\/www\.google\./.test(link || '') ? link : `https://www.google.com/travel/flights?hl=it&curr=EUR&q=${encodeURIComponent(`Flights from ${leg.from} to ${leg.to} on ${t.start} through ${t.end}`)}` })];
   }
-  // un mezzo con la sua andata e il suo ritorno: price = biglietti, extra = altri soldi veri, gen = costo generalizzato
+  // un mezzo con la sua andata e il suo ritorno: price = biglietti, extra = altri soldi veri, pref = ordine di preferenza, gen = costo generalizzato
   function option(mode, price, out, back, t, p, more = {}) {
-    const time = legCost(out, t.out, p, t.party.all) + legCost(back, t.back, p, t.party.all), o = { mode, price, extra: 0, extraTime: 0, link: '', ...more, out, back, time };
-    o.gen = o.price + o.extra + o.time + o.extraTime;
+    const n = t.party.all, time = legCost(out, t.out, p, n) + legCost(back, t.back, p, n), o = { mode, price, extra: 0, extraTime: 0, link: '', ...more, out, back, time, pref: n * rankCost(p.rankModes, p.stepMode, mode) };
+    o.gen = o.price + o.extra + o.time + o.extraTime + o.pref;
     return o;
   }
 
@@ -197,15 +207,16 @@ const PLAN = (() => {
   function rankHotels(list, n, p) {
     // chi non ha voto o distanza prende il valore di mezzo degli altri: non deve vincere né perdere per un dato mancante
     const c0 = median(list.map(h => h.centre)) ?? 0, s0 = median(list.map(h => h.score)) ?? 8, seen = new Set();
-    return list.map(h => ({ ...h, gen: h.price + n * ((h.centre ?? c0) * p.hCentre + (h.transit ?? NO_TRANSIT) * p.hTransit + scoreCost(h.score ?? s0, p)) }))
+    return list.map(h => {
+      const pref = n * rankCost(p.rankHotels, p.stepHotel, h.cat);
+      return { ...h, pref, gen: h.price + n * ((h.centre ?? c0) * p.hCentre + (h.transit ?? NO_TRANSIT) * p.hTransit + scoreCost(h.score ?? s0, p)) + pref };
+    })
       .sort((a, b) => a.gen - b.gen || a.price - b.price).filter(h => !seen.has(h.id) && seen.add(h.id));
   }
-  // le migliori 5 in generale, le migliori 2 di ogni categoria (quelle già tra le prime 5 non si ripetono) e tutte le altre
+  // le migliori 5 in generale e le migliori 2 di ogni categoria (quelle già tra le prime 5 non si ripetono)
   function pickHotels(ranked) {
     const top = ranked.slice(0, 5), ids = new Set(top.map(h => h.id));
-    const cats = CATS.map(([cat, name]) => ({ cat, name, items: ranked.filter(h => h.cat === cat).slice(0, 2).filter(h => !ids.has(h.id)) })).filter(c => c.items.length);
-    for (const c of cats) for (const h of c.items) ids.add(h.id);
-    return { top, cats, rest: ranked.filter(h => !ids.has(h.id)) };
+    return { top, cats: CATS.map(([cat, name]) => ({ cat, name, items: ranked.filter(h => h.cat === cat).slice(0, 2).filter(h => !ids.has(h.id)) })).filter(c => c.items.length) };
   }
   async function hotels(api, t, p) {
     const n = nights(t.start, t.end);
@@ -238,6 +249,7 @@ const PLAN = (() => {
     + 'DO DOP,DZ DZD,EC USD,EG EGP,ET ETB,FJ FJD,GB GBP,GG GBP,JE GBP,IM GBP,GE GEL,GH GHS,GT GTQ,HK HKD,HU HUF,ID IDR,IL ILS,IN INR,IS ISK,JM JMD,JO JOD,JP JPY,KE KES,KG KGS,KH KHR,KR KRW,KW KWD,KZ KZT,LA LAK,LB LBP,'
     + 'LK LKR,MA MAD,MD MDL,MG MGA,MK MKD,MN MNT,MO MOP,MU MUR,MV MVR,MX MXN,MY MYR,NA NAD,NG NGN,NO NOK,SJ NOK,NP NPR,NZ NZD,OM OMR,PA USD,PE PEN,PH PHP,PK PKR,PL PLN,PR USD,PY PYG,QA QAR,RO RON,RS RSD,RU RUB,'
     + 'SA SAR,SC SCR,SE SEK,SG SGD,SN XOF,SV USD,TH THB,TN TND,TR TRY,TW TWD,TZ TZS,UA UAH,UG UGX,US USD,UY UYU,UZ UZS,VN VND,ZA ZAR').split(',').map(x => x.split(' ')));
+  const CODES = new Set(['EUR', ...Object.values(MONEY)]);
   const currencyOf = cc => EURO.includes(cc) ? 'EUR' : MONEY[cc] || null;
   // "10-20 €", "€100+", "1.000–2.000 ¥" -> prezzo di mezzo e valuta; "€€" non dice quanto si spende
   function parsePrice(text, local) {
@@ -260,19 +272,21 @@ const PLAN = (() => {
   const mealsFor = n => Math.max(1, 2 * n - 1);
 
   // ---------- budget ----------
-  const allHotels = h => h ? [...h.top, ...h.cats.flatMap(c => c.items), ...(h.rest || [])] : [];
+  const allHotels = h => h ? [...h.top, ...h.cats.flatMap(c => c.items), ...(h.rest || [])] : []; // rest: tutti gli altri, nei viaggi salvati con la versione 8
   const hotelById = (h, id) => allHotels(h).find(x => x.id === id);
   // plan.booked = ciò che l’utente ha già prenotato: { trasporto: euro spesi, alloggio: euro spesi }, null se non l’ha scritto
+  // plan.sights = attrazioni scelte, con price = biglietto intero a persona, null se non si conosce (vedi attrazioni.js)
   function budget(plan) {
-    const own = plan.booked || {}, m = plan.modes.find(x => x.mode === plan.pick.mode), h = hotelById(plan.hotels, plan.pick.hotel);
+    const own = plan.booked || {}, seen = plan.sights || [], priced = seen.filter(s => s.price != null), m = plan.modes.find(x => x.mode === plan.pick.mode), h = hotelById(plan.hotels, plan.pick.hotel);
     const items = [ // val null = costo che non si conosce, fuori dal totale
       { k: 'trasporto', label: 'Trasporto', val: 'trasporto' in own ? own.trasporto : m ? m.price + m.extra : null },
       { k: 'alloggio', label: 'Alloggio', val: 'alloggio' in own ? own.alloggio : h ? h.price : plan.nights < 1 ? 0 : null },
       { k: 'pasti', label: 'Pasti', val: plan.food.price * plan.meals * plan.people },
+      ...(seen.length ? [{ k: 'attrazioni', label: 'Attrazioni', val: priced.length ? sum(priced, s => s.price) * plan.people : null }] : []),
     ];
     const base = sum(items, i => i.val), empty = items.filter(i => i.val == null).map(i => i.k);
     items.push({ k: 'imprevisti', label: `Imprevisti (${String(plan.extra).replace('.', ',')}%)`, val: base * plan.extra / 100 });
-    return { items, total: base * (1 + plan.extra / 100), missing: empty.filter(k => !(k in own)), unpaid: empty.filter(k => k in own) };
+    return { items, total: base * (1 + plan.extra / 100), missing: empty.filter(k => !(k in own) && k !== 'attrazioni'), unpaid: empty.filter(k => k in own), unknown: seen.filter(s => s.price == null).map(s => s.n) };
   }
   // spesa scritta dall’utente: "1.250,50", "1250.5", "80 €" -> euro; null se è vuota, NaN se non è una cifra
   function amount(text) {
@@ -281,20 +295,35 @@ const PLAN = (() => {
     return /^\d+(\.\d*)?$/.test(v) && +v < 1e6 ? Math.round(v * 100) / 100 : NaN;
   }
 
-  // ---------- scelta dell’alloggio, da conservare sul dispositivo ----------
-  // una riga per ogni alternativa, nell’ordine in cui è stata proposta: dalle scelte vere si potranno ricavare i valori delle Preferenze.
-  // Rifare la stessa ricerca nello stesso giorno, o cambiare idea dopo, aggiorna la scelta già salvata
-  function choice(plan) {
-    const { top, cats, rest = [] } = plan.hotels, round = (v, n) => v == null ? null : Math.round(v * n) / n;
+  // ---------- scelte da conservare sul dispositivo ----------
+  // una riga per ogni alternativa, nell’ordine in cui è stata proposta: scelto = quella nel budget, proposto = quella che l’app mette da sola.
+  // Dalle scelte vere si potranno ricavare i valori delle Preferenze. Rifare la stessa ricerca nello stesso giorno, o cambiare idea dopo, aggiorna la scelta già salvata
+  const round = (v, n) => v == null ? null : Math.round(v * n) / n;
+  const situation = (plan, cosa) => ({
+    id: [plan.from.key, plan.to.key, plan.start, plan.end, plan.adults, plan.kids.join('-'), plan.rooms, new Date(plan.when).toISOString().slice(0, 10), ...(cosa === 'alloggio' ? [] : [cosa])].join('|'), cosa, data: new Date().toISOString(),
+    viaggio: { da: plan.from.name, a: plan.to.name, paese: plan.to.cc, partenza: plan.start, ritorno: plan.end, notti: plan.nights, persone: plan.people, adulti: plan.adults, eta: [...plan.kids], camere: plan.rooms },
+    preferenze: { ...plan.prefs },
+  });
+  function lodgingChoice(plan) {
+    const { top, cats, rest = [] } = plan.hotels;
     const row = gruppo => h => ({
       tipo: h.type, categoria: h.cat, prezzoNotte: round(h.price / plan.nights, 100), kmCentro: round(h.centre, 1000), kmMezzi: round(h.transit, 1000), voto: h.score, recensioni: h.reviews,
-      cancellazioneGratuita: h.free || plan.free === true, gruppo, scelto: h.id === plan.pick.hotel, sceltoPrima: h.id === plan.pick.before,
+      cancellazioneGratuita: h.free || plan.free === true, gruppo, scelto: h.id === plan.pick.hotel, proposto: h === top[0],
     });
-    return {
-      id: [plan.from.key, plan.to.key, plan.start, plan.end, plan.adults, plan.kids.join('-'), plan.rooms, new Date(plan.when).toISOString().slice(0, 10)].join('|'), data: new Date().toISOString(),
-      viaggio: { da: plan.from.name, a: plan.to.name, paese: plan.to.cc, partenza: plan.start, ritorno: plan.end, notti: plan.nights, persone: plan.people, adulti: plan.adults, eta: [...plan.kids], camere: plan.rooms },
-      preferenze: { ...plan.prefs }, alternative: [...top.map(row('migliori')), ...cats.flatMap(c => c.items).map(row('categoria')), ...rest.map(row('altri'))],
-    };
+    return { ...situation(plan, 'alloggio'), alternative: [...top.map(row('migliori')), ...cats.flatMap(c => c.items).map(row('categoria')), ...rest.map(row('altri'))] };
+  }
+  // prezzi per tutto il gruppo; ore a testa, andata più ritorno: sono le voci del costo generalizzato, senza il loro valore in euro
+  function modeChoice(plan) {
+    const s = situation(plan, 'trasporto'), conta = w => w.mode === 1 ? 'partenza' : 'arrivo', time = x => String(x).slice(0, 16).replace('T', ' ');
+    Object.assign(s.viaggio, { km: Math.round(dist(plan.from.center, plan.to.center)), contaAndata: conta(plan.out), oraAndata: plan.out.time, contaRitorno: conta(plan.back), oraRitorno: plan.back.time });
+    return { ...s, alternative: plan.modes.map(m => {
+      const h = [legHours(m.out, { ...plan.out, date: plan.start }), legHours(m.back, { ...plan.back, date: plan.end })], tot = k => round(h[0][k] + h[1][k], 1000);
+      return {
+        mezzo: m.mode, prezzoBiglietti: round(m.price, 100), costoAeroporti: round(m.extra, 100), oreViaggio: tot('travel'), oreScalo: tot('wait'), oreAnticipo: tot('early'), oreRitardo: tot('late'),
+        oreAeroporti: m.mode === 'aereo' ? round(airportHours({ ...DEFAULTS, ...plan.prefs }), 1000) : 0, cambi: m.out.changes + m.back.changes,
+        partenzaAndata: time(m.out.dep), arrivoAndata: time(m.out.arr), partenzaRitorno: time(m.back.dep), arrivoRitorno: time(m.back.arr), scelto: m.mode === plan.pick.mode, proposto: m === plan.modes[0],
+      };
+    }) };
   }
 
   // ---------- richieste al server ----------
@@ -357,11 +386,12 @@ const PLAN = (() => {
       invites: () => call('/inviti'),
       invite: nome => call('/inviti', { body: { nome } }),
       uninvite: codice => call('/inviti?codice=' + encodeURIComponent(codice), { method: 'DELETE' }),
-      async search(params, days = 1) {
+      // empty: conserva anche la risposta "nessun risultato" (per ciò che non cambia da un giorno all'altro)
+      async search(params, days = 1, empty = false) {
         const u = new URLSearchParams();
         for (const k of Object.keys(params).sort()) if (params[k] !== '' && params[k] != null && params[k] !== 0) u.set(k, params[k]);
-        const j = await call('/cerca?' + u, { days, keep: x => !x.error });
-        if (j.error && !/any results/i.test(j.error)) throw problem('La ricerca non è riuscita: riprova più tardi', 'servizio');
+        const none = x => /any results/i.test(x.error), j = await call('/cerca?' + u, { days, keep: x => !x.error || (empty && none(x)) });
+        if (j.error && !none(j)) throw problem('La ricerca non è riuscita: riprova più tardi', 'servizio');
         return j;
       },
       // treni e autobus: una ricerca lunga si segue a tappe, finché il server restituisce i risultati
@@ -381,6 +411,6 @@ const PLAN = (() => {
     };
   }
 
-  return { VERSION, DEFAULTS, CATS, MAX_GROUND, NO_TRANSIT, sum, median, dist, fold, nights, party, legCost, nearAirports, airports, parseFlights, airportExtra, flights, option, parseTrains, parseBuses, groundOptions, trains, buses, category, km, parseHotels, scoreCost, rankHotels, pickHotels, hotels, touristZone, currencyOf, parsePrice, food, mealsFor, allHotels, hotelById, budget, amount, choice, serverUrl, longDate, explain, client };
+  return { VERSION, DEFAULTS, CATS, MAX_GROUND, NO_TRANSIT, sum, median, dist, fold, nights, party, legCost, nearAirports, airports, parseFlights, airportHours, airportExtra, flights, option, parseTrains, parseBuses, groundOptions, trains, buses, category, km, parseHotels, scoreCost, rankCost, rankHotels, pickHotels, hotels, touristZone, CODES, currencyOf, parsePrice, food, mealsFor, allHotels, hotelById, budget, amount, lodgingChoice, modeChoice, serverUrl, longDate, explain, client };
 })();
 if (typeof module !== 'undefined') module.exports = PLAN;

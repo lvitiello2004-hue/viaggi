@@ -738,7 +738,7 @@ function openMenu() {
     <h3>Impostazioni</h3>
     <button class="tripItem" id="mnPrefs"><span><b>Preferenze dell’Utente</b><small>${home() ? `Città di residenza: ${esc(home().name)}` : 'Città di residenza, valore del tempo, budget'}</small></span><span class="chev">›</span></button>
     <h3>Backup</h3>
-    <p class="sub">Trip, foto e scelte degli alloggi sono salvati solo su questo dispositivo. Esporta un backup ogni tanto: se cancelli i dati del browser o cambi telefono, lo reimporti da qui.</p>
+    <p class="sub">Trip, foto e scelte di mezzi e alloggi sono salvati solo su questo dispositivo. Esporta un backup ogni tanto: se cancelli i dati del browser o cambi telefono, lo reimporti da qui.</p>
     <div class="row"><button class="ghost" id="exp">Esporta backup</button><label class="ghost" style="display:inline-grid;place-items:center;border-radius:14px;min-height:46px;padding:0 18px;font-weight:600;cursor:pointer">Importa backup<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
   `);
   $('#mnClose').onclick = closePage;
@@ -801,6 +801,7 @@ async function checkServer() {
 const eur = v => new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0, useGrouping: 'always' }).format(v) + '\u00a0€';
 const dec = (v, n = 1) => new Intl.NumberFormat('it-IT', { maximumFractionDigits: n }).format(v);
 const safeLink = u => /^https:\/\//i.test(u || '') ? u : '';
+const linkText = (u, text) => safeLink(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text);
 const linkHTML = (u, text) => safeLink(u) ? `<a class="ext" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : '';
 
 // voli, treni e alloggi si cercano per città: da un luogo qualsiasi si risale alla sua città
@@ -859,6 +860,13 @@ const PREFS = [
     ['hFree', 'Solo con cancellazione gratuita', [[true, 'Sì'], [false, 'No']]]]],
   ['Budget', '', [['meal', 'Un pasto, se mancano i prezzi', '€'], ['extra', 'Imprevisti', '%']]],
 ];
+// Ordine di preferenza di mezzi e alloggi, dal primo all’ultimo: nel confronto ogni posto più in basso costa qualche euro in più.
+// È provvisorio: lo sostituirà la calibrazione sulle scelte vere. [preferenza, valore di un posto, nomi, a cosa si riferisce il valore, voci]
+const RANKS = () => [
+  ['rankModes', 'stepMode', 'i mezzi', 'a persona', Object.entries(MODES)],
+  ['rankHotels', 'stepHotel', 'gli alloggi', 'a notte', ['hotel', 'bb', 'appartamento', 'affittacamere', 'ostello', 'casa', 'campeggio', 'altro'].map(k => [k, PLAN.CATS.find(c => c[0] === k)[1]])],
+];
+const lastRank = {}; // togliendo la spunta per sbaglio l’ordine non si perde
 function openPrefs(back) {
   const p = prefs(), h = home(), sv = server();
   const field = ([k, label, kind]) => `<div class="cat"><span id="lb-${k}">${esc(label)}</span>${Array.isArray(kind)
@@ -870,6 +878,7 @@ function openPrefs(back) {
     <div class="card"><h4 class="cardH">Città di residenza</h4>
       <p class="homeRow">${h ? `<span class="dot home"></span><b>${esc(h.name)}</b> <small>${esc(h.country)}</small>` : 'È il punto di partenza dei viaggi e compare in rosso sulla mappa.'}</p>
       ${homeSearchHTML()}</div>
+    <div class="card" id="pfRank"></div>
     ${PREFS.map(([t, note, list]) => `<div class="card"><h4 class="cardH">${t}</h4>${note ? `<p class="sub">${esc(note)}</p>` : ''}${list.map(field).join('')}</div>`).join('')}
     <button class="ghost wide" id="pfReset">Ripristina i valori iniziali</button>
     <div class="card" id="srvCard"><h4 class="cardH">Collegamento ai prezzi</h4>
@@ -882,23 +891,46 @@ function openPrefs(back) {
   const again = () => { const y = $('#page').scrollTop; openPrefs(back); $('#page').scrollTop = y; };
   $('#pfClose').onclick = back;
   bindHomeSearch(again);
-  const save = (k, v) => conf.set('preferenze', { ...conf.get('preferenze', {}), [k]: v });
+  const save = (k, v) => { p[k] = v; return conf.set('preferenze', { ...conf.get('preferenze', {}), [k]: v }); };
+  // le voci in ordine; un elenco salvato da una versione diversa si completa con quelle che mancano
+  const order = ([k, , , , all]) => [...p[k].filter(id => all.some(a => a[0] === id)), ...all.map(a => a[0]).filter(id => !p[k].includes(id))];
+  const costText = ([, step, , per], i) => i ? `+${dec(i * p[step], 2)}\u00a0€ ${per}` : 'nessun costo in più';
+  const drawRank = () => {
+    $('#pfRank').innerHTML = `<h4 class="cardH">Ordine di preferenza</h4><p class="sub">Metti in alto quello che preferisci: ogni posto più in basso aggiunge un costo, usato solo per confrontare. Non entra nel budget.</p>` + RANKS().map(r => {
+      const [k, step, what, per, all] = r, on = Array.isArray(p[k]), names = Object.fromEntries(all);
+      const move = (id, i, l, by) => `<button type="button" data-move="${k}" data-id="${id}" data-by="${by}" aria-label="${names[id]}, posto ${i + 1} di ${l.length}: sposta ${by < 0 ? 'su' : 'giù'}" ${l[i + by] ? '' : 'disabled'}>${by < 0 ? '↑' : '↓'}</button>`;
+      return `<label class="check"><input type="checkbox" data-rank="${k}" ${on ? 'checked' : ''}><span>Ho un ordine di preferenza per ${what}</span></label>${!on ? ''
+        : `<ol class="rank" data-list="${k}">${order(r).map((id, i, l) => `<li><b>${i + 1}</b><span>${names[id]}<small>${costText(r, i)}</small></span>${move(id, i, l, -1)}${move(id, i, l, 1)}</li>`).join('')}</ol>${field([step, `Ogni posto più in basso, ${per}`, '€'])}`}`;
+    }).join('');
+  };
+  drawRank();
   $('#pageBody').onclick = e => {
-    const b = e.target.closest('button[data-pref]');
+    const b = e.target.closest('button[data-pref]'), m = e.target.closest('[data-move]');
     if (b && save(b.dataset.pref, JSON.parse(b.dataset.val))) again();
+    if (m) {
+      const { move: k, id, by } = m.dataset, l = order(RANKS().find(r => r[0] === k)), i = l.indexOf(id);
+      l.splice(i, 1); l.splice(i + +by, 0, id); save(k, l); drawRank();
+      const to = [by, -by].map(d => $(`[data-move="${k}"][data-id="${id}"][data-by="${d}"]`)).find(x => !x.disabled); to?.focus({ preventScroll: true }); // si può continuare a spostare la stessa voce
+    }
   };
   $('#pageBody').onchange = e => {
-    const k = e.target.dataset.pref;
+    const k = e.target.dataset.pref, rk = e.target.dataset.rank;
     if (k) {
       const time = e.target.type === 'time', v = time ? e.target.value : parseFloat(e.target.value.trim().replace(',', '.'));
       if (time ? /^\d{2}:\d{2}$/.test(v) : v >= 0 && v < 1e5) { save(k, v); if (!time) e.target.value = num(v); }
-      else { e.target.value = time ? prefs()[k] : num(prefs()[k]); toast('Scrivi un numero da 0 in su'); }
+      else { e.target.value = time ? p[k] : num(p[k]); toast('Scrivi un numero da 0 in su'); }
+      const r = RANKS().find(x => x[1] === k);
+      if (r) document.querySelectorAll(`[data-list="${r[0]}"] small`).forEach((x, i) => x.textContent = costText(r, i));
+    } else if (rk) {
+      if (p[rk]) lastRank[rk] = p[rk];
+      save(rk, e.target.checked ? lastRank[rk] || RANKS().find(r => r[0] === rk)[4].map(a => a[0]) : null);
+      drawRank(); $(`[data-rank="${rk}"]`).focus({ preventScroll: true });
     } else if (e.target.id === 'srvUrl' || e.target.id === 'srvCode') {
       $('#srvOut').textContent = '';
       if (saveServer()) testServer();
     }
   };
-  $('#pfReset').onclick = async () => { if (await confirmDlg('Riportare tutte le preferenze ai valori iniziali? Città di residenza e server restano.', 'Ripristina')) { conf.set('preferenze', {}); again(); } };
+  $('#pfReset').onclick = async () => { if (await confirmDlg('Riportare tutte le preferenze ai valori iniziali? Città di residenza e server restano.', 'Ripristina')) { conf.set('preferenze', {}); for (const [k] of RANKS()) delete lastRank[k]; again(); } };
   const drawServer = () => {
     const s = server(); if (!$('#srvSub')) return;
     $('#srvSub').innerHTML = s.nome ? `Sei collegato come <b>${esc(s.nome)}</b>. ${quotaText(s)}` : 'Il server custodisce le chiavi dei servizi. Indirizzo e codice restano su questo dispositivo e non finiscono nel backup.';
@@ -942,7 +974,7 @@ function openInvites(back) {
   const api = PLAN.client(server()); let list = null;
   openPage(`
     <div class="bar"><button class="iconBtn" id="ivBack">Indietro</button><span class="t">Utenti invitati</span><span style="width:60px"></span></div>
-    <p class="sub" style="margin-top:12px">Ogni persona riceve un link personale e può fare una pianificazione al mese. Le ricerche gratuite bastano per 25 persone al mese: le ultime 50 restano sempre a te.</p>
+    <p class="sub" style="margin-top:12px">Ogni persona riceve un link personale e può fare una pianificazione al mese. Le ricerche gratuite bastano per 15 persone al mese: le ultime 50 restano sempre a te.</p>
     <div class="stopSearch"><input class="in" id="ivName" maxlength="40" placeholder="Nome della persona" aria-label="Nome della persona" autocomplete="off" enterkeyhint="done"><button class="ghost" id="ivAdd">Crea invito</button></div>
     <div class="card" id="ivList"><div class="loading">Un attimo…</div></div>`);
   const state = u => !u.quando ? 'Non ha ancora pianificato' : `Ha pianificato il ${PLAN.longDate(u.quando)}, ${u.dal ? `può rifarlo dal ${PLAN.longDate(u.dal)}` : 'può pianificare di nuovo'}`;
@@ -998,19 +1030,73 @@ async function startPlan(place) {
   if (b.isConnected) { b.disabled = false; b.textContent = 'Pianifica trip'; }
   if (selected !== place || !b.isConnected || $('#sheet').hidden) return; // nel frattempo si è passati ad altro
   if (!city) { toast(err ? 'Ricerca non riuscita: riprova tra un attimo' : 'Per pianificare cerca una città, un’isola o un luogo preciso'); return; }
-  renderPlanForm({ tripId: null, to: slimCity(city), start: '', end: '', booked: {}, adults: 1, kids: [], rooms: 1, out: defaultWant(), back: defaultWant() });
+  renderPlanForm({ tripId: null, to: slimCity(city), start: '', end: '', booked: {}, sights: [], adults: 1, kids: [], rooms: 1, out: defaultWant(), back: defaultWant() });
 }
 // ricalcolo di un trip già salvato: stesse persone e preferenze, con le date attuali del trip
-const formFrom = t => ({ tripId: t.id, to: t.plan.to, start: t.start || t.plan.start, end: t.end || t.plan.end, booked: Object.fromEntries(Object.entries(t.plan.booked || {}).map(([k, v]) => [k, spentText(v)])), adults: t.plan.adults, kids: [...t.plan.kids], rooms: t.plan.rooms, out: { ...t.plan.out }, back: { ...t.plan.back } });
+const formFrom = t => ({ tripId: t.id, to: t.plan.to, start: t.start || t.plan.start, end: t.end || t.plan.end, booked: Object.fromEntries(Object.entries(t.plan.booked || {}).map(([k, v]) => [k, spentText(v)])), sights: (t.plan.sights || []).map(s => ({ ...s })), adults: t.plan.adults, kids: [...t.plan.kids], rooms: t.plan.rooms, out: { ...t.plan.out }, back: { ...t.plan.back } });
 // ciò che l’utente ha già prenotato non si cerca: nel budget va la spesa che scrive lui, se la scrive
 const OWN = { trasporto: ['Ho già prenotato un volo, un treno o un autobus', 'Andata e ritorno per tutti, compresi i tragitti per l’aeroporto.'], alloggio: ['Ho già prenotato un posto per dormire', 'Tutte le notti, per tutti.'] };
 const spentText = v => v == null ? '' : dec(v, 2);
 const spentHTML = (k, text) => `<div class="cat"><span id="ls-${k}">Quanto hai speso<small>${OWN[k][1]}</small></span><span class="unit euro"><input class="in short" inputmode="decimal" autocomplete="off" data-spent="${k}" value="${esc(text)}" aria-labelledby="ls-${k}"><i>€</i></span></div>`;
 const badSpent = () => toast('Scrivi quanto hai speso in euro, oppure lascia vuoto');
+const zoneOf = to => !to.wide && POI.km2(to.bbox) > 5000 ? mainBbox(circle(to.center, 10)) : to.bbox; // di una città enorme (la prefettura di Tokyo) bastano i dintorni del centro
+// Cosa vorresti visitare? L’elenco dei luoghi è quello delle tappe, scaricato una volta sola per destinazione:
+// { key: destinazione, st: 'load' | 'ok' | 'err' | 'big', at: quando non è riuscito, ix: indice, top: i più noti, more: gli altri scelti, q: testo, res: trovati }
+let sg = null;
+const sightsHTML = to => `<div class="card" id="plSights"><h4 class="cardH">Cosa vorresti visitare?</h4><p class="sub">Scegli attrazioni e monumenti: cerco il prezzo dei biglietti e lo conto nel budget.</p>
+  <input class="in" type="search" id="sgQ" placeholder="Cerca a ${esc(to.name)}" aria-label="Cerca un’attrazione a ${esc(to.name)}" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"><div id="sgOut"></div></div>`;
+function bindSights(f, changed) {
+  const { to } = f, has = id => f.sights.some(s => s.id === id);
+  if (sg?.key !== to.key) sg = { key: to.key, st: '', top: [], more: [...f.sights], q: '', res: [] };
+  const u = sg, input = $('#sgQ');
+  const draw = () => {
+    const out = $('#sgOut'), q = u.q.trim(), shown = [...u.more.filter(s => !u.top.some(t => t.id === s.id)), ...u.top]; if (!out || sg !== u) return;
+    u.res = q.length > 1 && u.ix ? POI.search(u.ix, q, 6) : [];
+    out.innerHTML = u.res.map((r, i) => `<button type="button" class="res" data-found="${i}"><b>${esc(r.n)}</b><small>${esc(r.d)}${r.alt ? ' · ' + esc(r.alt) : ''}${has(r.id) ? ' · già scelta' : ''}</small></button>`).join('')
+      + (q.length > 1 && u.st !== 'load' && !u.res.some(r => PLAN.fold(r.n) === PLAN.fold(q)) ? `<button type="button" class="ghost wide" data-hand="1">Aggiungi “${esc(q)}”</button>` : '')
+      + (u.st === 'load' ? `<p class="empty">Scarico i luoghi di ${esc(to.name)}…</p>` : u.st === 'ok' ? '' : `<p class="empty">${u.st === 'big' ? `${esc(to.name)} è troppo grande per i suggerimenti` : 'L’elenco dei luoghi non è raggiungibile adesso'}: scrivi un nome e aggiungilo.</p>`)
+      + (shown.length ? `<div class="chips" role="group" aria-label="Attrazioni scelte e più note">${shown.map(s => `<button type="button" class="chip${has(s.id) ? ' on' : ''}" aria-pressed="${has(s.id)}" data-sight="${esc(s.id)}">${esc(s.n)}</button>`).join('')}</div>` : '');
+  };
+  const add = r => {
+    if (f.sights.length >= SIGHTS.MAX) { toast(`Puoi scegliere al massimo ${SIGHTS.MAX} attrazioni`); return false; }
+    f.sights.push({ id: r.id, n: r.n, a: (r.a || []).slice(0, 12), d: r.d || '', c: r.c || null, s: r.s || 0 }); changed();
+    return true;
+  };
+  const load = async () => {
+    if (['load', 'ok', 'big'].includes(u.st) || Date.now() - u.at < 6e4) return; // il servizio chiede di non insistere
+    u.st = 'load'; draw();
+    try {
+      const items = await POI.load(zoneOf(to), to.cc);
+      if (items) { u.ix = POI.buildIndex(items); u.top = SIGHTS.famous(items, to.center, to.wide ? 100 : 10, 8); }
+      u.st = items ? 'ok' : 'big';
+    } catch { u.st = 'err'; u.at = Date.now(); }
+    draw();
+  };
+  input.value = u.q;
+  input.oninput = () => { u.q = input.value; draw(); };
+  input.onfocus = load;
+  input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } }; // si chiude la tastiera e si vedono i risultati
+  $('#sgOut').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const id = b.dataset.sight;
+    if (id) { // il riquadro resta al suo posto: un altro tocco annulla
+      const on = has(id);
+      if (on) { f.sights = f.sights.filter(s => s.id !== id); changed(); } else if (!add([...u.more, ...u.top].find(s => s.id === id))) return;
+      b.classList.toggle('on', !on); b.setAttribute('aria-pressed', !on);
+      return;
+    }
+    const name = u.q.trim().slice(0, 80), r = b.dataset.hand ? { id: 'mano:' + PLAN.fold(name), n: name[0].toUpperCase() + name.slice(1) } : u.res[+b.dataset.found];
+    if (!has(r.id) && !add(r)) return;
+    if (![...u.more, ...u.top].some(s => s.id === r.id)) u.more.unshift(f.sights.at(-1));
+    input.value = u.q = ''; draw(); if (matchMedia('(pointer: fine)').matches) input.focus(); // sul telefono si riaprirebbe la tastiera
+  };
+  draw(); load();
+}
 function renderPlanForm(state) {
-  if (state) pf = state;
+  if (state) { pf = state; sg = null; }
   planRun++; closeSheet();
   const f = pf, h = home(), sv = server(), own = k => k in f.booked;
+  const cost = () => `Usa da ${1 + 2 * !own('trasporto') + !own('alloggio')} a ${2 + 2 * !own('trasporto') + 4 * !own('alloggio') + Math.min(SIGHTS.MAPS, f.sights.filter(s => s.src !== 'tuo').length)} delle ricerche gratuite del mese su SerpApi (250). Rifare la stessa ricerca entro un giorno non ne consuma altre.`;
   const step = (k, label, v, min, max) => `<div class="cat"><span>${label}</span><span class="stepper"><button type="button" data-step="${k}" data-by="-1" aria-label="${label}: togli" ${v <= min ? 'disabled' : ''}>−</button><b aria-live="polite">${v}</b><button type="button" data-step="${k}" data-by="1" aria-label="${label}: aggiungi" ${v >= max ? 'disabled' : ''}>+</button></span></div>`;
   const want = (k, label) => `<div class="cat"><span>${label}: conta di più</span><span class="seg" role="group" aria-label="${label}: cosa conta di più">${[[1, 'Partenza'], [2, 'Arrivo']].map(([v, name]) => `<button type="button" class="${f[k].mode === v ? 'on' : ''}" aria-pressed="${f[k].mode === v}" data-want="${k}" data-val="${v}">${name}</button>`).join('')}</span></div>
     <div class="cat"><span id="lw-${k}">${f[k].mode === 1 ? 'Non partire prima delle' : 'Non arrivare dopo le'}</span><input class="in short" type="time" data-wantt="${k}" value="${esc(f[k].time)}" aria-labelledby="lw-${k}"></div>`;
@@ -1032,12 +1118,14 @@ function renderPlanForm(state) {
       ${f.kids.length ? `<div class="ages">${f.kids.map((a, i) => `<label>Età ${i + 1}<input class="in short" inputmode="numeric" data-age="${i}" value="${a ?? ''}" placeholder="0–17"></label>`).join('')}</div>` : ''}
       ${own('alloggio') ? '' : step('rooms', 'Camere', f.rooms, 1, f.adults)}</div>
     ${own('trasporto') ? '' : `<div class="card"><h4 class="cardH">Orari</h4>${want('out', 'Andata')}${want('back', 'Ritorno')}</div>`}
+    ${sightsHTML(f.to)}
     ${PLAN.serverUrl(sv.url) && sv.code ? '' : `<div class="card warn"><p>Per cercare i prezzi serve il collegamento al server: apri il tuo link d’invito, oppure inserisci indirizzo e codice nelle Preferenze.</p><button type="button" class="ghost" id="plServer">Apri le Preferenze</button></div>`}
     ${sv.nome ? `<p class="miss">${!waiting(sv) ? 'Puoi fare una pianificazione al mese: prima di cercare controlla date e viaggiatori.' : `Hai già usato la pianificazione di questo mese: la prossima è dal ${PLAN.longDate(sv.dal)}.${sv.quando + 864e5 > Date.now() ? ' Per un giorno puoi ripetere lo stesso viaggio, se qualche ricerca non è riuscita.' : ''}`}</p>` : ''}
     <button class="btn plan wide" id="plGo">Cerca le soluzioni</button>
-    ${sv.nome ? '' : `<p class="note">Usa da ${1 + 2 * !own('trasporto') + !own('alloggio')} a ${2 + 2 * !own('trasporto') + 4 * !own('alloggio')} delle ricerche gratuite del mese su SerpApi (250). Rifare la stessa ricerca entro un giorno non ne consuma altre.</p>`}
+    ${sv.nome ? '' : `<p class="note" id="plCost">${cost()}</p>`}
     </div>`);
   if (again) $('#page').scrollTop = y;
+  bindSights(f, () => { if ($('#plCost')) $('#plCost').textContent = cost(); });
   $('#plCancel').onclick = () => { planRun++; closePage(); if (f.tripId) openViewer(f.tripId); else if (selected) renderPlaceSheet(); };
   const toPrefs = () => openPrefs(() => renderPlanForm());
   if (h) $('#plPrefs').onclick = toPrefs; else bindHomeSearch(() => renderPlanForm());
@@ -1103,9 +1191,7 @@ async function runPlan() {
   const booked = Object.fromEntries(Object.entries(f.booked).map(([k, v]) => [k, PLAN.amount(v)])), own = k => k in booked;
   const party = PLAN.party(f.adults, f.kids), away = PLAN.dist(from.center, f.to.center), far = away > PLAN.MAX_GROUND;
   const t = { from, to: f.to, start: f.start, end: f.end, adults: f.adults, kids: f.kids, rooms: f.rooms, party, out: { ...f.out, date: f.start }, back: { ...f.back, date: f.end } };
-  // luoghi noti per capire dove sono i turisti: di una città enorme (la prefettura di Tokyo) bastano i dintorni del centro
-  const zone = !f.to.wide && POI.km2(f.to.bbox) > 5000 ? mainBbox(circle(f.to.center, 10)) : f.to.bbox;
-  const steps = [...(own('trasporto') ? [] : [['aereo', 'Voli'], ['treni', 'Treni'], ['bus', 'Autobus']]), ...(own('alloggio') ? [] : [['alloggi', 'Alloggi']]), ['pasti', 'Ristoranti delle zone turistiche']], st = {};
+  const steps = [...(own('trasporto') ? [] : [['aereo', 'Voli'], ['treni', 'Treni'], ['bus', 'Autobus']]), ...(own('alloggio') ? [] : [['alloggi', 'Alloggi']]), ['pasti', 'Ristoranti delle zone turistiche'], ...(f.sights.length ? [['biglietti', 'Biglietti delle attrazioni']] : [])], st = {};
   openPage(`<div class="bar"><button class="iconBtn" id="rnBack">Indietro</button><span class="t">${esc(from.name)} → ${esc(f.to.name)}</span><span style="width:60px"></span></div>
     <div id="planHead" style="margin-top:14px"><h2>Cerco le soluzioni</h2><p class="sub">${esc(fmtRange(f.start, f.end))}.${far || own('trasporto') ? '' : ' I treni possono richiedere anche un minuto.'}</p></div><div id="planSteps" aria-live="polite"></div>`);
   $('#rnBack').onclick = () => renderPlanForm();
@@ -1130,12 +1216,18 @@ async function runPlan() {
   }
   if (!alive()) return;
   const tooFar = () => { throw Object.assign(new Error(`Sono ${Math.ceil(away)} km in linea d’aria: oltre ${PLAN.MAX_GROUND} km treni e autobus non si cercano`), { kind: 'inutile' }); };
+  let sights = f.sights.map(s => s.src === 'tuo' ? { ...s } : { ...s, price: null, src: '' }); // un prezzo scritto dall’utente non si cerca di nuovo
   const [air, rail, coach, hotels, food] = await Promise.all([
     track('aereo', async () => { const l = await loadAirports(); t.air = PLAN.airports(l, from.center, f.to.center, p.aptKm); return PLAN.flights(api, t, p); }),
     track('treni', async () => far ? tooFar() : PLAN.trains(api, t)),
     track('bus', async () => far ? tooFar() : PLAN.buses(api, t)),
     track('alloggi', () => PLAN.hotels(api, t, p)),
-    track('pasti', async () => PLAN.food(api, t, p, await within(POI.load(zone, f.to.cc), 30e3).catch(() => null))),
+    track('pasti', async () => PLAN.food(api, t, p, await within(POI.load(zoneOf(f.to), f.to.cc), 30e3).catch(() => null))), // i luoghi noti dicono dove sono i turisti
+    track('biglietti', async () => {
+      const { list, ok } = await SIGHTS.prices(api, priceCache, f.to, sights);
+      sights = list;
+      if (!ok) throw Object.assign(new Error('Le fonti dei prezzi non rispondono: puoi scriverli tu nel budget'), { kind: 'servizio' });
+    }),
   ]);
   if (server().nome) checkServer().catch(() => { }); // aggiorna la data della prossima pianificazione
   if (!alive()) return;
@@ -1148,15 +1240,20 @@ async function runPlan() {
     aereo: st.aereo.err, av: st.treni.err || noTrain || 'Nessun treno ad alta velocità sia all’andata sia al ritorno',
     treno: st.treni.err || noTrain || 'Nessun altro treno sia all’andata sia al ritorno', bus: st.bus.err || 'Nessun autobus FlixBus sia all’andata sia al ritorno',
   };
-  const old = f.tripId && trips.find(x => x.id === f.tripId), before = PLAN.hotelById(hotels, old?.plan?.pick.hotel)?.id || ''; // in un ricalcolo si ripropone l’alloggio di prima, se c’è ancora
+  // nel budget vanno le soluzioni col costo generalizzato più basso; in un ricalcolo resta quella toccata dall’utente, se c’è ancora
+  const old = f.tripId && trips.find(x => x.id === f.tripId), was = old?.plan, held = (id, best) => id && id !== best ? id : '';
+  const pick = {
+    mode: (modes.find(m => m.mode === held(was?.pick.mode, was?.modes[0]?.mode)) || modes[0])?.mode || '',
+    hotel: (PLAN.hotelById(hotels, held(was?.pick.hotel, was?.hotels?.top[0]?.id)) || hotels?.top[0])?.id || '',
+  };
   const plan = {
     v: PLAN.VERSION, when: Date.now(), from, to: f.to, start: f.start, end: f.end, adults: f.adults, kids: [...f.kids], people: party.all, rooms: f.rooms, out: f.out, back: f.back,
     booked, nights: n, meals: PLAN.mealsFor(n), extra: p.extra, free: p.hFree,
     prefs: p, // le preferenze usate: serviranno a calibrarle sulle scelte fatte
     air: t.air || null, modes, why: none ? Object.fromEntries(Object.keys(MODES).filter(m => !modes.some(x => x.mode === m)).map(m => [m, none[m]])) : {},
-    hotels, whyHotels: st.alloggi?.err || '', food: food || { price: p.meal, n: 0, zone: [], src: 'preferenze', why: st.pasti.err }, pick: { mode: modes[0]?.mode || '', hotel: before, before },
+    hotels, whyHotels: st.alloggi?.err || '', food: food || { price: p.meal, n: 0, zone: [], src: 'preferenze', why: st.pasti.err }, sights, pick,
   };
-  (hotels ? openLodging : openPlanResult)(old ? { ...old, start: f.start, end: f.end, plan } : { id: uid(), title: f.to.name, place: { key: f.to.key, name: f.to.name, type: f.to.type, cc: f.to.cc, bbox: f.to.bbox, center: f.to.center }, start: f.start, end: f.end, stops: [], transports: [], created: Date.now(), plan }, true);
+  openPlanResult(old ? { ...old, start: f.start, end: f.end, plan } : { id: uid(), title: f.to.name, place: { key: f.to.key, name: f.to.name, type: f.to.type, cc: f.to.cc, bbox: f.to.bbox, center: f.to.center }, start: f.start, end: f.end, stops: [], transports: [], created: Date.now(), plan }, true);
 }
 const slimHome = h => ({ key: h.key, name: h.name, en: h.en, cc: h.cc, country: h.country, center: h.center });
 
@@ -1169,43 +1266,27 @@ function legHTML(name, l) {
   const stop = !l.changes ? 'diretto' : l.via?.length ? `${l.changes === 1 ? 'scalo' : l.changes + ' scali'} a ${l.via.join(', ')}` : l.changes === 1 ? '1 cambio' : `${l.changes} cambi`;
   return `<div class="leg"><i>${name}</i><span><b>${esc(l.dep.slice(11, 16))} – ${esc(l.arr.slice(11, 16))}${plus > 0 ? ` <sup>+${plus}</sup>` : ''}</b> · ${esc(duration(l.travel + l.wait))}, ${esc(stop)}<small>${esc(l.from)} → ${esc(l.to)}${l.by?.[0] ? ' · ' + esc(l.by.join(', ')) : ''}${l.code?.length ? ' ' + esc(l.code.join(' + ')) : ''}</small></span></div>`;
 }
-function modeHTML(m, plan) {
-  const on = plan.pick.mode === m.mode, row = (a, b) => `<tr><td>${a}</td><td>${eur(b)}</td></tr>`;
-  return `<div class="opt ${on ? 'on' : ''}"><button type="button" class="optBtn" data-mode="${esc(m.mode)}" aria-pressed="${on}"><span class="radio"></span><span class="optTop"><b>${MODES[m.mode]}</b>${m === plan.modes[0] ? '<em>migliore</em>' : ''}${m.extra ? `<small>${eur(m.price)} di biglietti e ${eur(m.extra)} per gli aeroporti</small>` : ''}</span><span class="optPrice">${eur(m.price + m.extra)}</span></button>
-    <div class="legs">${legHTML('Andata', m.out)}${legHTML('Ritorno', m.back)}</div>
-    <details><summary>Costo generalizzato ${eur(m.gen)}</summary><table>${row('Biglietti', m.price)}${m.extra ? row('Tragitti per gli aeroporti', m.extra) : ''}${row('Tempo di viaggio e orari', m.time)}${m.extraTime ? row('Tempo per gli aeroporti', m.extraTime) : ''}</table></details>
-    ${m.linkBack && m.linkBack !== m.link ? linkHTML(m.link, 'Vedi l’andata') + linkHTML(m.linkBack, 'Vedi il ritorno') : linkHTML(m.link, 'Vedi i biglietti')}</div>`;
-}
 const kmText = v => v < 1 ? `${Math.round(v * 100) * 10}\u00a0m` : `${dec(v)}\u00a0km`;
-const hotelInfo = (h, plan) => [h.type, h.score ? `voto ${dec(h.score)}` : 'senza voto', h.centre != null ? `${kmText(h.centre)} dal centro` : '', h.transit != null ? `mezzi a ${kmText(h.transit)}` : '', h.free && !plan.free ? 'cancellazione gratuita' : ''].filter(Boolean).join(' · ');
-// un trip già salvato si aggiorna a ogni scelta; le scelte degli alloggi serviranno a calibrare le Preferenze
-const keepTrip = t => DB.putTrip(t).catch(() => toast('Il browser non permette di salvare dati'));
-const keepChoice = async p => { try { await DB.putChoice(PLAN.choice(p)); } catch (e) { console.error('scelta', e); } };
-const stayText = p => `per ${nightsText(p.nights)} e ${p.rooms === 1 ? '1 camera' : p.rooms + ' camere'}${p.free ? ', con cancellazione gratuita' : ''}`;
-// la domanda sull’alloggio: prima del budget (fresh) oppure da «Cambia alloggio». Il costo generalizzato qui non si mostra, per non influenzare la scelta
-function openLodging(t, fresh = true, back = () => renderPlanForm()) {
-  const p = t.plan, { top, cats, rest = [] } = p.hotels, all = PLAN.allHotels(p.hotels).sort((a, b) => a.gen - b.gen); let pick = PLAN.hotelById(p.hotels, p.pick.hotel);
-  const list = l => l.map(h => `<div class="opt"><button type="button" class="optBtn" data-hotel="${esc(h.id)}"><span class="radio"></span><span class="optTop"><b>${esc(h.name)}</b><small>${esc(hotelInfo(h, p))}</small></span><span class="optPrice">${eur(h.price)}${p.nights > 1 ? `<small>${eur(h.price / p.nights)} a notte</small>` : ''}</span></button>${linkHTML(h.link, 'Vedi su Booking')}</div>`).join('');
-  openPage(`
-    <div class="bar"><button class="iconBtn" id="bdBack">Indietro</button><span class="t">${esc(p.from.name)} → ${esc(p.to.name)}</span><span style="width:60px"></span></div>
-    <div id="planBed"><h2 style="margin-top:14px">Dove preferisci dormire?</h2>
-    <p class="sub">Tocca l’alloggio che sceglieresti: è quello che metto nel budget. Prezzi ${stayText(p)}.${rest.length ? ` In fondo ci sono tutti i ${all.length} alloggi trovati.` : ''}</p>
-    <div class="card"><h4 class="cardH">${top.length < 5 ? 'Gli alloggi trovati' : 'Le 5 soluzioni migliori'}</h4><p class="sub">L’ordine tiene conto di prezzo, posizione e voto.</p>${list(top)}</div>
-    ${cats.length ? `<div class="card"><h4 class="cardH">Le migliori per categoria</h4>${cats.map(c => `<h5>${esc(c.name)}</h5>${list(c.items)}`).join('')}</div>` : ''}
-    ${rest.length ? `<div class="card"><h4 class="cardH">Tutti i ${all.length} alloggi trovati</h4>${PLAN.CATS.map(([cat, name]) => [name, all.filter(h => h.cat === cat)]).filter(([, l]) => l.length).map(([name, l]) => `<details class="kind"><summary><span>${name}</span><i>${l.length}</i><span class="chev">›</span></summary>${list(l)}</details>`).join('')}</div>` : ''}
-    <p class="note">Le alternative e la tua scelta restano salvate solo su questo dispositivo.</p></div>
-    <div class="foot bed"><p id="bdPick" aria-live="polite"></p><button class="btn plan" id="bdGo"></button></div>`);
-  const draw = () => {
-    for (const b of document.querySelectorAll('#planBed [data-hotel]')) { const on = b.dataset.hotel === pick?.id; b.setAttribute('aria-pressed', on); b.parentElement.classList.toggle('on', on); }
-    $('#bdPick').innerHTML = pick ? `<b>${esc(pick.name)}</b><span>${eur(pick.price)}</span>` : '';
-    $('#bdGo').disabled = !pick; $('#bdGo').textContent = pick ? 'Vedi il budget' : 'Scegli un alloggio';
-  };
-  $('#pageBody').onclick = e => { const b = e.target.closest('[data-hotel]'); if (b) { pick = PLAN.hotelById(p.hotels, b.dataset.hotel); draw(); } };
-  $('#bdBack').onclick = back;
-  $('#bdGo').onclick = () => { p.pick.hotel = pick.id; keepChoice(p); if (!fresh) keepTrip(t); openPlanResult(t, fresh); };
-  draw();
+// una soluzione che si può toccare per metterla nel budget: k = mode o hotel
+const optionHTML = (k, id, on, name, best, info, price, each, more) => `<div class="opt ${on ? 'on' : ''}"><button type="button" class="optBtn" data-pick="${k}" data-id="${esc(id)}" aria-pressed="${on}"><span class="radio"></span><span class="optTop"><b>${esc(name)}</b>${best ? '<em>migliore</em>' : ''}${info.filter(Boolean).map(x => `<small>${esc(x)}</small>`).join('')}</span><span class="optPrice">${eur(price)}${each ? `<small>${each}</small>` : ''}</span></button>${more}</div>`;
+function modeHTML(m, p) {
+  const cost = m.price + m.extra, row = (name, v) => v ? `<tr><td>${name}</td><td>${eur(v)}</td></tr>` : '';
+  const time = [m.price, m.extra, m.extraTime, m.pref].reduce((a, x) => a - Math.round(x || 0), Math.round(m.gen)); // pareggia gli arrotondamenti: le voci danno il totale scritto
+  return optionHTML('mode', m.mode, m.mode === p.pick.mode, MODES[m.mode], p.modes.length > 1 && m === p.modes[0], [m.extra && `${eur(m.price)} di biglietti e ${eur(m.extra)} per gli aeroporti`], cost, p.people > 1 ? `${eur(cost / p.people)} a testa` : '',
+    `<div class="legs">${legHTML('Andata', m.out)}${legHTML('Ritorno', m.back)}</div>
+    <details><summary>Costo generalizzato ${eur(m.gen)}</summary><table>${row('Biglietti', m.price)}${row('Tragitti per gli aeroporti', m.extra)}${row('Tempo di viaggio e orari', time)}${row('Tempo per gli aeroporti', m.extraTime)}${row('Ordine di preferenza', m.pref)}</table></details>
+    ${m.linkBack && m.linkBack !== m.link ? linkHTML(m.link, 'Vedi l’andata') + linkHTML(m.linkBack, 'Vedi il ritorno') : linkHTML(m.link, 'Vedi i biglietti')}`);
 }
-const SLICE = { trasporto: '#338ced', alloggio: '#e76624', pasti: '#00a888', imprevisti: '#d28e05' };
+function hotelHTML(h, p) {
+  const info = [h.type, h.score ? `voto ${dec(h.score)}` : 'senza voto', h.centre != null ? `${kmText(h.centre)} dal centro` : '', h.transit != null ? `mezzi a ${kmText(h.transit)}` : '', h.free && !p.free ? 'cancellazione gratuita' : ''].filter(Boolean).join(' · ');
+  return optionHTML('hotel', h.id, h.id === p.pick.hotel, h.name, h === p.hotels.top[0], [info, `Costo generalizzato ${eur(h.gen)}${h.pref ? `, di cui ${eur(h.pref)} per l’ordine di preferenza` : ''}`], h.price, p.nights > 1 ? `${eur(h.price / p.nights)} a notte` : '', linkHTML(h.link, 'Vedi su Booking'));
+}
+const keepTrip = t => DB.putTrip(t).catch(() => toast('Il browser non permette di salvare dati'));
+// alternative e scelte di un viaggio salvato restano sul dispositivo: serviranno a calibrare i valori delle Preferenze
+const keepChoices = async p => {
+  try { if (p.modes.length > 1) await DB.putChoice(PLAN.modeChoice(p)); if (p.hotels) await DB.putChoice(PLAN.lodgingChoice(p)); } catch (e) { console.error('scelte', e); }
+};
+const SLICE = { trasporto: '#338ced', alloggio: '#e76624', pasti: '#00a888', attrazioni: '#9887ef', imprevisti: '#d28e05' };
 function pieHTML(b) {
   const R = 84, C = 100, list = b.items.filter(i => i.val > 0), pct = i => b.total ? i.val / b.total * 100 : 0;
   const pt = (r, a) => `${(C + r * Math.cos(a)).toFixed(2)} ${(C + r * Math.sin(a)).toFixed(2)}`;
@@ -1231,12 +1312,24 @@ function bindPie() {
   }
 }
 const APPROX = '<p class="approx" role="note"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3.6 22 20.4H2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.6M12 17.2v.3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>Questo è un budget APPROSSIMATO. Non è accurato al 100%</span></p>';
+const listText = l => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`;
 function budgetHTML(plan) {
-  const b = PLAN.budget(plan), un = b.unpaid;
+  const b = PLAN.budget(plan), un = b.unpaid, no = b.unknown;
   return `<p class="total"><span>Budget stimato</span><b>${eur(b.total)}</b><small>${plan.people > 1 ? `${eur(b.total / plan.people)} a persona` : ''}</small></p>${APPROX}${pieHTML(b)}
     ${b.missing.length ? `<p class="miss">Manca ${b.missing.includes('trasporto') ? 'il trasporto' : ''}${b.missing.length > 1 ? ' e ' : ''}${b.missing.includes('alloggio') ? 'l’alloggio' : ''}: non ho trovato prezzi, quindi il totale è incompleto.</p>` : ''}
     ${un.length ? `<p class="miss">${un.length > 1 ? 'Trasporto e alloggio, già prenotati, non sono compresi' : un[0] === 'trasporto' ? 'Il trasporto, già prenotato, non è compreso' : 'L’alloggio, già prenotato, non è compreso'} nel totale: non hai scritto quanto hai speso.</p>` : ''}
-    <p class="note">Prezzi del ${esc(fmtDate(new Date(plan.when).toISOString().slice(0, 10)))} per ${peopleText(plan.people)}, ${nightsText(plan.nights)}. Le attrazioni non sono comprese.</p>`;
+    ${no.length ? `<p class="miss">Non è compreso il biglietto di ${esc(listText(no))}: manca il prezzo.</p>` : ''}
+    <p class="note">Prezzi del ${esc(fmtDate(new Date(plan.when).toISOString().slice(0, 10)))} per ${peopleText(plan.people)}, ${nightsText(plan.nights)}.${plan.sights?.length ? '' : ' Le attrazioni non sono comprese.'}</p>`;
+}
+// attrazioni scelte, col prezzo del biglietto e la sua fonte
+const sightsTotal = p => { const v = PLAN.budget(p).items.find(i => i.k === 'attrazioni').val; return v == null ? '–' : eur(v); };
+function sightSource(s) {
+  if (s.src === 'tuo') return 'Prezzo scritto da te';
+  if (s.src === 'solito') return 'Di solito gratis';
+  if (s.src === 'compreso') return `Compreso nel biglietto di ${esc(s.who)}`;
+  if (s.src === 'maps') return linkText(s.link, `Google Maps, ${s.who ? 'da ' + s.who : 'sito ufficiale'}`);
+  if (s.src === 'wikivoyage') return linkText(s.link, `Wikivoyage, ${s.year || 'senza data'}`) + (s.year > new Date().getFullYear() - 3 ? '' : ': può essere cambiato');
+  return 'Prezzo non trovato: se lo conosci scrivilo tu';
 }
 // riquadro del budget dentro un trip salvato
 function planCardHTML(t) {
@@ -1246,48 +1339,61 @@ function planCardHTML(t) {
     ${moved ? `<p class="miss">Il budget è calcolato per ${esc(fmtRange(p.start, p.end))}: le date del trip sono cambiate, ricalcola i prezzi.</p>` : ''}
     ${mine('trasporto', 'Trasporto')}${m ? `<div class="vrow"><span>${MODES[m.mode]}<small>da ${esc(p.from.name)}, andata e ritorno</small></span><b>${eur(m.price + m.extra)}</b></div>` : ''}
     ${mine('alloggio', 'Alloggio')}${h ? `<div class="vrow"><span>${esc(h.name)}<small>${esc(h.type)}</small></span><b>${eur(h.price)}</b></div>` : ''}
+    ${p.sights?.length ? `<div class="vrow"><span>Attrazioni<small>${esc(listText(p.sights.map(s => s.n)))}</small></span><b>${sightsTotal(p)}</b></div>` : ''}
     <div class="two btns"><button class="ghost" id="planOpen">Tutte le soluzioni</button><button class="ghost" id="planAgain">Ricalcola i prezzi</button></div></div>`;
 }
-// fresh = appena calcolato, ancora da salvare; altrimenti ogni scelta si salva subito
+// fresh = appena calcolato, ancora da salvare; altrimenti ogni modifica si salva subito
 function openPlanResult(t, fresh = false) {
-  const p = t.plan, f = p.food, own = p.booked || {};
+  const p = t.plan, f = p.food, own = p.booked || {}, h = p.hotels, n = p.modes.length;
   const card = (title, body) => `<div class="card"><h4 class="cardH">${title}</h4>${body}</div>`, mine = k => `<p class="sub">${k === 'trasporto' ? 'Hai già prenotato il viaggio' : 'Hai già prenotato un posto per dormire'}. Se la spesa cambia, scrivila qui.</p>${spentHTML(k, spentText(own[k]))}`;
-  const bed = () => {
-    if ('alloggio' in own) return mine('alloggio');
-    if (!p.hotels) return `<p class="empty">${esc(p.whyHotels)}.</p>`;
-    const h = PLAN.hotelById(p.hotels, p.pick.hotel);
-    return `${h ? `<p class="sub">Prezzo ${stayText(p)}.</p><div class="vrow" style="border:0;padding-bottom:0"><span>${esc(h.name)}<small>${esc(hotelInfo(h, p))}</small><small>Costo generalizzato ${eur(h.gen)}</small></span><b>${eur(h.price)}</b></div>${linkHTML(h.link, 'Vedi su Booking')}` : ''}<button class="ghost wide" id="prBed" style="margin-top:8px">${h ? 'Cambia alloggio' : 'Scegli un alloggio'}</button>`;
-  };
-  const draw = () => {
-    const y = $('#planRes') ? $('#page').scrollTop : 0, open = [...document.querySelectorAll('#planRes details')].map(d => d.open);
-    openPage(`
-      <div class="bar"><button class="iconBtn" id="prBack">${fresh ? 'Indietro' : 'Chiudi'}</button><span class="t">${esc(p.from.name)} → ${esc(p.to.name)}</span>${fresh ? '<button class="iconBtn" id="prSave">Salva</button>' : '<span style="width:60px"></span>'}</div>
-      <div id="planRes"><p class="sub" style="margin-top:12px">${esc(fmtRange(p.start, p.end))} · ${nightsText(p.nights)} · ${peopleText(p.people)}</p>
-      <div class="card" id="prBudget">${budgetHTML(p)}</div>
-      ${card('Come arrivare', 'trasporto' in own ? mine('trasporto') : `<p class="sub">In ordine di costo generalizzato: prezzo più valore del tempo. Tocca un mezzo per usarlo nel budget.</p>
-        ${p.modes.map(m => modeHTML(m, p)).join('')}${Object.entries(p.why).map(([m, why]) => `<div class="opt off"><b>${MODES[m]}</b><small>${esc(why)}</small></div>`).join('')}`)}
-      ${card('Dove dormire', bed())}
-      <div class="card"><h4 class="cardH">Mangiare</h4><div class="vrow"><span>${p.meals} ${p.meals === 1 ? 'pasto' : 'pasti'} a testa per ${peopleText(p.people)}<small>${f.src === 'maps' ? `${eur(f.price)} a pasto: prezzo mediano di ${f.n} ristoranti ${f.zone.length ? 'vicino a ' + esc(f.zone.join(', ')) : 'del centro'}` : `${eur(f.price)} a pasto, valore delle Preferenze${f.why ? ': ' + esc(f.why) : ''}`}</small></span><b>${eur(f.price * p.meals * p.people)}</b></div></div>
-      ${fresh ? '<button class="btn plan wide" id="prSave2">Salva nei miei trip</button>' : ''}</div>`);
-    $('#page').scrollTop = y;
-    document.querySelectorAll('#planRes details').forEach((d, i) => { if (open[i]) d.open = true; });
-    bindPie();
-    $('#prBack').onclick = () => !fresh ? openViewer(t.id) : p.hotels ? openLodging(t) : renderPlanForm();
-    if ($('#prBed')) $('#prBed').onclick = () => openLodging(t, fresh, () => openPlanResult(t, fresh));
-    if (fresh) $('#prSave').onclick = $('#prSave2').onclick = save;
-    $('#pageBody').onclick = e => { const b = e.target.closest('[data-mode]'); if (b) { p.pick.mode = b.dataset.mode; draw(); if (!fresh) keepTrip(t); } };
-    // la spesa si corregge senza rifare la ricerca: il grafico segue mentre si scrive
-    for (const el of document.querySelectorAll('[data-spent]')) {
-      el.oninput = () => { const v = PLAN.amount(el.value); if (!Number.isNaN(v)) { own[el.dataset.spent] = v; $('#prBudget').innerHTML = budgetHTML(p); bindPie(); } };
-      el.onchange = () => { if (Number.isNaN(PLAN.amount(el.value))) badSpent(); el.value = spentText(own[el.dataset.spent]); if (!fresh) keepTrip(t); };
-    }
-  };
+  const off = Object.entries(p.why).map(([m, why]) => `<div class="opt off"><b>${MODES[m]}</b><small>${esc(why)}</small></div>`).join(''); // mezzi non disponibili, col motivo
+  const extra = h?.rest?.find(x => x.id === p.pick.hotel); // scelto tra tutti gli alloggi con la versione 8
   const save = async () => {
     t.updated = Date.now();
     try { await DB.putTrip(t); } catch { toast('Il browser non permette di salvare dati'); return; }
-    askPersist(); await loadTrips(); toast('Viaggio salvato'); openViewer(t.id);
+    keepChoices(p); askPersist(); await loadTrips(); toast('Viaggio salvato'); openViewer(t.id);
   };
+  openPage(`
+    <div class="bar"><button class="iconBtn" id="prBack">${fresh ? 'Indietro' : 'Chiudi'}</button><span class="t">${esc(p.from.name)} → ${esc(p.to.name)}</span>${fresh ? '<button class="iconBtn" id="prSave">Salva</button>' : '<span style="width:60px"></span>'}</div>
+    <div id="planRes"><p class="sub" style="margin-top:12px">${esc(fmtRange(p.start, p.end))} · ${nightsText(p.nights)} · ${peopleText(p.people)}</p>
+    <div class="card" id="prBudget"></div>
+    ${card('Come arrivare', 'trasporto' in own ? mine('trasporto') : `${n ? `<p class="sub">In ordine di costo generalizzato: prezzo più valore del tempo${p.prefs?.rankModes ? ' e il tuo ordine di preferenza' : ''}.${n > 1 ? ' Tocca un mezzo per usarlo nel budget.' : ''}</p>` : ''}${p.modes.map(m => modeHTML(m, p)).join('')}${off}`)}
+    ${'alloggio' in own ? card('Dove dormire', mine('alloggio')) : !h ? card('Dove dormire', `<p class="empty">${esc(p.whyHotels)}.</p>`)
+      : card(h.top.length < 5 ? 'Dove dormire' : 'Dove dormire: le 5 soluzioni migliori', `<p class="sub">Prezzi per ${nightsText(p.nights)} e ${p.rooms === 1 ? '1 camera' : p.rooms + ' camere'}${p.free ? ', con cancellazione gratuita' : ''}. L’ordine tiene conto di prezzo, posizione, voto${p.prefs?.rankHotels ? ' e del tuo ordine di preferenza' : ''}. Tocca un alloggio per usarlo nel budget.</p>${h.top.map(x => hotelHTML(x, p)).join('')}${extra ? `<h5>La tua scelta</h5>${hotelHTML(extra, p)}` : ''}`)
+      + (h.cats.length ? card('Le migliori per categoria', h.cats.map(c => `<h5>${esc(c.name)}</h5>${c.items.map(x => hotelHTML(x, p)).join('')}`).join('')) : '')}
+    <div class="card"><h4 class="cardH">Mangiare</h4><div class="vrow"><span>${p.meals} ${p.meals === 1 ? 'pasto' : 'pasti'} a testa per ${peopleText(p.people)}<small>${f.src === 'maps' ? `${eur(f.price)} a pasto: prezzo mediano di ${f.n} ristoranti ${f.zone.length ? 'vicino a ' + esc(f.zone.join(', ')) : 'del centro'}` : `${eur(f.price)} a pasto, valore delle Preferenze${f.why ? ': ' + esc(f.why) : ''}`}</small></span><b>${eur(f.price * p.meals * p.people)}</b></div></div>
+    ${p.sights?.length ? card('Cosa visitare', `<p class="sub">Biglietto intero a persona, uguale per tutti. Se un prezzo non è giusto, correggilo qui; se un biglietto vale per più posti, metti 0 agli altri.</p>
+      ${p.sights.map((s, i) => `<div class="cat sight"><span><b id="lg-${i}">${esc(s.n)}</b><small>${sightSource(s)}</small></span><span class="unit euro"><input class="in short" inputmode="decimal" autocomplete="off" data-price="${i}" value="${esc(spentText(s.price))}" aria-labelledby="lg-${i}"><i>€</i></span></div>`).join('')}
+      <div class="vrow"><span>Totale per ${peopleText(p.people)}</span><b id="prSights"></b></div>`) : ''}
+    ${fresh ? '<button class="btn plan wide" id="prSave2">Salva nei miei trip</button>' : ''}</div>`);
+  const draw = () => { $('#prBudget').innerHTML = budgetHTML(p); bindPie(); if ($('#prSights')) $('#prSights').textContent = sightsTotal(p); }; // il resto della pagina resta com’è
   draw();
+  $('#prBack').onclick = () => {
+    if (!fresh) return openViewer(t.id);
+    const { booked, sights } = formFrom(t); Object.assign(pf, { booked, sights }); renderPlanForm(); // le cifre scritte qui restano nella prossima ricerca
+  };
+  if (fresh) $('#prSave').onclick = $('#prSave2').onclick = save;
+  $('#pageBody').onclick = e => { // si può toccare tutto il riquadro, tranne link e dettagli
+    const b = !e.target.closest('a,summary,details') && e.target.closest('.opt')?.querySelector('[data-pick]');
+    if (!b || p.pick[b.dataset.pick] === b.dataset.id) return;
+    p.pick[b.dataset.pick] = b.dataset.id;
+    for (const x of document.querySelectorAll(`#planRes [data-pick="${b.dataset.pick}"]`)) { const on = x === b; x.setAttribute('aria-pressed', on); x.parentElement.classList.toggle('on', on); }
+    draw();
+    if (!fresh) { keepTrip(t); keepChoices(p); }
+  };
+  // spesa e biglietti si correggono senza rifare la ricerca: il grafico segue mentre si scrive
+  for (const el of document.querySelectorAll('[data-spent]')) {
+    el.oninput = () => { const v = PLAN.amount(el.value); if (!Number.isNaN(v)) { own[el.dataset.spent] = v; draw(); } };
+    el.onchange = () => { if (Number.isNaN(PLAN.amount(el.value))) badSpent(); el.value = spentText(own[el.dataset.spent]); if (!fresh) keepTrip(t); };
+  }
+  for (const el of document.querySelectorAll('[data-price]')) {
+    const s = p.sights[+el.dataset.price];
+    el.oninput = () => {
+      const v = PLAN.amount(el.value); if (Number.isNaN(v) || v === s.price) return;
+      Object.assign(s, { price: v, src: v == null ? '' : 'tuo' }); el.closest('.sight').querySelector('small').innerHTML = sightSource(s); draw();
+    };
+    el.onchange = () => { if (Number.isNaN(PLAN.amount(el.value))) toast('Scrivi il prezzo in euro, 0 se è gratis'); el.value = spentText(s.price); if (!fresh) keepTrip(t); };
+  }
 }
 
 // ---------- avvio ----------

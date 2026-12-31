@@ -31,6 +31,9 @@ for (const q of ['engine=google', 'engine=__proto__', 'engine=constructor', ''])
 answer = () => Response.json({ best_flights: [] });
 eq(await got(await go('/cerca?engine=google_flights&departure_id=NAP&arrival_id=BIO&adults=3&api_key=altra&no_cache=true')), [200, { best_flights: [] }]);
 eq([sent[0].url.origin, ...[...sent[0].url.searchParams].map(x => x.join('=')).sort()], ['https://serpapi.com', 'adults=3', 'api_key=' + KEY, 'arrival_id=BIO', 'departure_id=NAP', 'engine=google_flights']);
+for (const [q, passa] of [['q=Uffizi&ll=@43.7,11.2,17z&type=search&hl=it&gl=it&data=x', ['engine=google_maps', 'gl=it', 'hl=it', 'll=@43.7,11.2,17z', 'q=Uffizi', 'type=search']], ['place_id=ChIJ123&hl=it&gl=it&data_id=x', ['engine=google_maps', 'gl=it', 'hl=it', 'place_id=ChIJ123']]]) {
+  await go('/cerca?engine=google_maps&' + q); eq([...sent[0].url.searchParams].filter(([k]) => k !== 'api_key').map(x => x.join('=')).sort(), passa);
+}
 answer = () => new Response(`Invalid API key ${KEY}`, { status: 401 });
 eq(await got(await go('/cerca?engine=booking&q=x')), [502, { errore: 'serpapi', stato: 401, messaggio: 'Invalid API key ***' }]);
 eq(await got(await go('/cerca?engine=booking&q=x', { env: { ...ENV, SERPAPI_KEY: undefined } })), [503, { errore: 'manca_serpapi' }]);
@@ -88,23 +91,23 @@ eq([await as(anna, '/stato'), await list()], [[200, { utente: { nome: 'Anna', qu
 eq((await as(anna, find('google_flights')))[0], 200); eq((await as(anna, find('google_flights', 2)))[0], 200); eq((await as(anna, find('google_flights', 2)))[0], 200);   // identiche entro un'ora: gratuite
 answer = () => new Response('guasto', { status: 500 }); eq((await as(anna, find('google_flights', 2)))[0], 502); answer = services; eq(await as(anna, find('google_flights', 3)), no('ripetuta'));   // se fallisce una ripetizione non si restituisce nulla
 const many = async (engine, n) => (await Promise.all([...Array(n)].map((_, i) => as(anna, find(engine, i))))).filter(x => x[0] === 200).length;
-eq([await many('booking', 10), await many('google_maps', 10)], [4, 2]);   // con i 2 voli fanno 8, anche se partono tutte insieme
+eq([await many('booking', 10), await many('google_maps', 10)], [4, 7]);   // con i 2 voli fanno 13, anche se partono tutte insieme
 for (const p of ['/treni', '/autobus']) eq([(await as(anna, p, 'POST', trip))[0], (await as(anna, p, 'POST', trip))[0], await as(anna, p, 'POST', trip)], [200, 200, no('ripetuta')]);
 eq((await as(anna, '/corsa?id=corsa12345'))[0], 200);
 now = start + 3600e3; eq(await as(anna, find('google_flights')), no('ripetuta'));   // dopo un'ora SerpApi la farebbe pagare di nuovo
 now = start + 864e5 - 1; eq(await begin(anna, 'Napoli|Londra'), [200, { ok: true }]); now++; eq(await begin(anna, 'Napoli|Londra'), [403, { errore: 'limite', dal }]);
 now = start + 2 * 864e5; eq(await as(anna, find('booking', 99)), no('non_iniziata')); now = dal - 1; eq((await begin(anna, 'Napoli|Londra'))[0], 403);
 now = dal; eq([(await as(anna, '/stato'))[1].utente.dal, (await list())[0]], [null, ['Anna', start, null]]); eq([await begin(anna, 'Napoli|Bilbao'), await as(anna, find('google_flights'))], [[200, { ok: true }], [200, { best_flights: [] }]]);
-left = 57; eq(await begin(marco, 'Roma|Parigi'), no('riserva')); eq(await begin(CODE, 'Roma|Parigi'), [200, { ok: true }]);   // le ultime 50 ricerche restano al proprietario
-left = 58; used = 4.2; eq(await begin(marco, 'Roma|Parigi'), [200, { ok: true }]); eq([(await as(marco, find('booking')))[0], await as(marco, '/treni', 'POST', trip), await as(marco, '/autobus', 'POST', trip)], [200, no('riserva_apify'), no('riserva_apify')]);
+left = 62; eq(await begin(marco, 'Roma|Parigi'), no('riserva')); eq(await begin(CODE, 'Roma|Parigi'), [200, { ok: true }]);   // le ultime 50 ricerche restano al proprietario
+left = 63; used = 4.2; eq(await begin(marco, 'Roma|Parigi'), [200, { ok: true }]); eq([(await as(marco, find('booking')))[0], await as(marco, '/treni', 'POST', trip), await as(marco, '/autobus', 'POST', trip)], [200, no('riserva_apify'), no('riserva_apify')]);
 eq([await as(CODE, '/inviti?codice=' + marco, 'DELETE'), await as(marco, '/stato'), (await list()).length, await as(CODE, '/inviti?codice=' + marco, 'DELETE')], [[200, { ok: true }], [401, { errore: 'invito' }], 1, [200, { ok: false }]]);
-// 25 persone usano al massimo 200 ricerche: la numero 26 non parte
+// 15 persone usano al massimo 195 ricerche: la numero 16 non parte
 left = 250; let ok = 0; answer = u => { if (u.includes('search.json')) left--; return services(u); };
-for (let i = 0; i < 27; i++) {
+for (let i = 0; i < 17; i++) {
   const { codice } = (await as(CODE, '/inviti', 'POST', { nome: 'P' + i }))[1]; if ((await begin(codice, 'x|' + i))[0] === 200) ok++;
-  for (const [e, n] of [['google_flights', 5], ['booking', 9], ['google_maps', 5]]) for (let j = 0; j < n; j++) await as(codice, find(e, i + '-' + j));
+  for (const [e, n] of [['google_flights', 5], ['booking', 9], ['google_maps', 9]]) for (let j = 0; j < n; j++) await as(codice, find(e, i + '-' + j));
 }
-eq([ok, left], [25, 50]); answer = services;
+eq([ok, left], [15, 55]); answer = services;
 Date.now = clock;
 
 // ---------- il resto ----------

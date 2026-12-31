@@ -2,7 +2,7 @@
 // Custodisce le chiavi dei servizi e inoltra solo le ricerche previste. Le chiavi NON stanno qui:
 // si inseriscono nel pannello di Cloudflare (Settings > Variables and Secrets, tipo Secret):
 //   CODICE        codice d'accesso scelto dal proprietario (almeno 12 caratteri), da scrivere nelle Preferenze dell'app
-//   SERPAPI_KEY   chiave di SerpApi: voli, alloggi, ristoranti
+//   SERPAPI_KEY   chiave di SerpApi: voli, alloggi, ristoranti, biglietti delle attrazioni
 //   APIFY_TOKEN   chiave di Apify: treni e autobus
 // Chi conosce CODICE è il proprietario: non ha limiti e può invitare altri utenti. Ogni invitato ha un codice suo
 // e può fare una pianificazione al mese: il conteggio sta qui, nel Registro, quindi dall'app non si può aggirare.
@@ -13,7 +13,7 @@ const okOrigin = o => ORIGINS.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)
 const ENGINES = {
   google_flights: ['hl', 'gl', 'currency', 'type', 'departure_id', 'arrival_id', 'outbound_date', 'return_date', 'adults', 'children', 'infants_on_lap', 'infants_in_seat', 'departure_token'],
   booking: ['hl', 'currency', 'q', 'check_in_date', 'check_out_date', 'adults', 'children', 'children_ages', 'rooms', 'free_cancellation', 'property_types', 'limit'],
-  google_maps: ['hl', 'q', 'll', 'type', 'start'],
+  google_maps: ['hl', 'gl', 'q', 'll', 'type', 'start', 'place_id'],
 };
 
 // servizi di Apify per treni e autobus; max = spesa massima in dollari per ogni ricerca,
@@ -37,9 +37,9 @@ const LAST = 120; // secondi concessi a una ricerca di Apify
 const WAIT = 25;  // secondi di attesa per ogni richiesta: se non basta, l'app richiama /corsa finché la ricerca non è finita
 
 // ---------- utenti invitati ----------
-// ricerche concesse a ogni pianificazione. Quelle di SerpApi sono al massimo 8: con 250 al mese, tolta la riserva, bastano per 25 persone.
-// Treni e autobus ne hanno una in più, per riprovare se cade la connessione
-const QUOTA = { google_flights: 2, booking: 4, google_maps: 2, treni: 2, autobus: 2 };
+// ricerche concesse a ogni pianificazione. Quelle di SerpApi sono al massimo 13: con 250 al mese, tolta la riserva, bastano per 15 persone.
+// Google Maps: 2 per i ristoranti e 5 per i biglietti delle attrazioni. Treni e autobus ne hanno una in più, per riprovare se cade la connessione
+const QUOTA = { google_flights: 2, booking: 4, google_maps: 7, treni: 2, autobus: 2 };
 const PIENO = QUOTA.google_flights + QUOTA.booking + QUOTA.google_maps;
 const RISERVA = 50;       // ricerche di SerpApi e dollari di Apify che gli invitati lasciano sempre al proprietario
 const RISERVA_APIFY = 1;
