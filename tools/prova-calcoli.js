@@ -35,6 +35,8 @@ near(ranked[0].gen, 90 + 2 * (0 + 10 + 5)); near(ranked[1].gen, 200 + 2 * (15 + 
 const many = [...[...Array(8)].map((_, i) => ({ id: 'h' + i, cat: 'hotel', gen: i })), ...[...Array(3)].map((_, i) => ({ id: 'o' + i, cat: 'ostello', gen: 50 + i })), { id: 'b0', cat: 'bb', gen: 60 }];
 eq(P.pickHotels(many).top.map(h => h.id), ['h0', 'h1', 'h2', 'h3', 'h4']);
 eq(P.pickHotels(many).cats.map(c => [c.cat, c.items.map(h => h.id)]), [['ostello', ['o0', 'o1']], ['bb', ['b0']]]);   // le migliori 2, senza ripetere le prime 5
+eq(P.pickHotels(many).rest.map(h => h.id), ['h5', 'h6', 'h7', 'o2']); eq(P.allHotels(P.pickHotels(many)).map(h => h.id).sort(), many.map(h => h.id).sort());   // si può scegliere tra tutti, ognuno una volta sola
+eq([P.hotelById(P.pickHotels(many), 'o2').gen, P.hotelById({ top: many.slice(0, 5), cats: [] }, 'h1').gen, P.hotelById(null, 'h1'), P.allHotels(null)], [52, 1, undefined, []]);   // i viaggi salvati prima non hanno le altre
 
 // ---------- pasti ----------
 eq([['10-20 €', 'EUR'], ['€20–30', 'GBP'], ['€100+', 'EUR'], ['£10–20', 'GBP'], ['¥1,000–2,000', 'JPY'], ['1.000–2.000\u00a0¥', 'JPY'], ['SEK 100–200', null], ['€€', 'EUR'], [undefined, 'EUR']].map(x => P.parsePrice(...x)),
@@ -50,6 +52,18 @@ eq(P.touristZone(null, [1, 2]), { at: [1, 2], names: [] });
 const plan = { modes: [{ mode: 'aereo', price: 300, extra: 120 }], hotels: { top: [{ id: 'x', price: 200 }], cats: [] }, food: { price: 30 }, meals: 3, people: 3, extra: 20, nights: 2, pick: { mode: 'aereo', hotel: 'x' } };
 eq(P.budget(plan).items.map(i => Math.round(i.val)), [420, 200, 270, 178]); near(P.budget(plan).total, 890 * 1.2); eq(P.budget(plan).missing, []);
 eq(P.budget({ ...plan, pick: {} }).missing, ['trasporto', 'alloggio']); eq(P.budget({ ...plan, nights: 0, pick: { mode: 'aereo' } }).missing, []);
+// già prenotato: conta la spesa scritta dall’utente, senza spesa resta fuori dal totale; 0 è una spesa (si dorme da amici)
+const own = (booked, more) => { const b = P.budget({ ...plan, modes: [], hotels: null, pick: { mode: '', hotel: '' }, booked, ...more }); return [b.items.slice(0, 2).map(i => i.val), Math.round(b.total * 100) / 100, b.missing, b.unpaid]; };
+eq(own({ trasporto: 240.5, alloggio: 0 }), [[240.5, 0], (240.5 + 270) * 1.2, [], []]); eq(own({ trasporto: null, alloggio: 300 }), [[null, 300], 570 * 1.2, [], ['trasporto']]);
+eq(own({ trasporto: null }), [[null, null], 324, ['alloggio'], ['trasporto']]); eq(own({ alloggio: null }, { modes: plan.modes, pick: { mode: 'aereo' }, nights: 0 }), [[420, null], 828, [], ['alloggio']]);
+eq(['1.250,50', '1250.5', '1250,5', '1.250', '120.50', '80 €', ' 0 ', '1.234.567', '', '  ', null, 'cento', '-5', '1,250.50', '12,5,3'].map(P.amount), [1250.5, 1250.5, 1250.5, 1250, 120.5, 80, 0, NaN, null, null, null, NaN, NaN, NaN, NaN]);
+
+// ---------- scelta dell’alloggio conservata sul dispositivo ----------
+const h3 = { type: 'Hotel', cat: 'hotel', centre: 1.23456, transit: null, score: 8.4, reviews: 12, free: false }, picked = { ...plan, from: { key: 'a', name: 'Napoli' }, to: { key: 'b', name: 'Bilbao', cc: 'ES' }, start: '2027-02-26', end: '2027-03-01', nights: 3, adults: 2, kids: [4], rooms: 1, free: true, when: Date.UTC(2026, 11, 31, 15), prefs: { hCentre: 15 },
+  hotels: { top: [{ ...h3, id: 'x', price: 200 }], cats: [{ cat: 'ostello', items: [{ ...h3, id: 'y', price: 100 }] }], rest: [{ ...h3, id: 'z', price: 301 }] }, pick: { mode: 'aereo', hotel: 'z', before: 'y' } }, c1 = P.choice(picked);
+eq(c1.id, 'a|b|2027-02-26|2027-03-01|2|4|1|2026-12-31'); eq(c1.viaggio, { da: 'Napoli', a: 'Bilbao', paese: 'ES', partenza: '2027-02-26', ritorno: '2027-03-01', notti: 3, persone: 3, adulti: 2, eta: [4], camere: 1 }); eq(c1.preferenze, { hCentre: 15 });
+eq(c1.alternative.map(x => [x.prezzoNotte, x.gruppo, x.scelto, x.sceltoPrima]), [[66.67, 'migliori', false, false], [33.33, 'categoria', false, true], [100.33, 'altri', true, false]]);
+eq(c1.alternative[2], { tipo: 'Hotel', categoria: 'hotel', prezzoNotte: 100.33, kmCentro: 1.235, kmMezzi: null, voto: 8.4, recensioni: 12, cancellazioneGratuita: true, gruppo: 'altri', scelto: true, sceltoPrima: false });
 
 // ---------- aeroporti: il più vicino sempre, gli altri entro la distanza scelta e senza frontiere da passare ----------
 const near2 = (c, km = 60) => P.nearAirports(AIR, c, km).map(a => a.id), at = { napoli: [14.249, 40.836], salerno: [14.766, 40.678], bilbao: [-2.935, 43.263], londra: [-.128, 51.507] };

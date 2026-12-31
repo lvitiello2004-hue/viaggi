@@ -200,11 +200,12 @@ const PLAN = (() => {
     return list.map(h => ({ ...h, gen: h.price + n * ((h.centre ?? c0) * p.hCentre + (h.transit ?? NO_TRANSIT) * p.hTransit + scoreCost(h.score ?? s0, p)) }))
       .sort((a, b) => a.gen - b.gen || a.price - b.price).filter(h => !seen.has(h.id) && seen.add(h.id));
   }
-  // le migliori 5 in generale e le migliori 2 di ogni categoria (quelle già tra le prime 5 non si ripetono)
+  // le migliori 5 in generale, le migliori 2 di ogni categoria (quelle già tra le prime 5 non si ripetono) e tutte le altre
   function pickHotels(ranked) {
     const top = ranked.slice(0, 5), ids = new Set(top.map(h => h.id));
     const cats = CATS.map(([cat, name]) => ({ cat, name, items: ranked.filter(h => h.cat === cat).slice(0, 2).filter(h => !ids.has(h.id)) })).filter(c => c.items.length);
-    return { top, cats };
+    for (const c of cats) for (const h of c.items) ids.add(h.id);
+    return { top, cats, rest: ranked.filter(h => !ids.has(h.id)) };
   }
   async function hotels(api, t, p) {
     const n = nights(t.start, t.end);
@@ -259,17 +260,41 @@ const PLAN = (() => {
   const mealsFor = n => Math.max(1, 2 * n - 1);
 
   // ---------- budget ----------
-  const hotelById = (h, id) => h && [...h.top, ...h.cats.flatMap(c => c.items)].find(x => x.id === id);
+  const allHotels = h => h ? [...h.top, ...h.cats.flatMap(c => c.items), ...(h.rest || [])] : [];
+  const hotelById = (h, id) => allHotels(h).find(x => x.id === id);
+  // plan.booked = ciò che l’utente ha già prenotato: { trasporto: euro spesi, alloggio: euro spesi }, null se non l’ha scritto
   function budget(plan) {
-    const m = plan.modes.find(x => x.mode === plan.pick.mode), h = hotelById(plan.hotels, plan.pick.hotel);
-    const items = [
-      { k: 'trasporto', label: 'Trasporto', val: m ? m.price + m.extra : 0 },
-      { k: 'alloggio', label: 'Alloggio', val: h ? h.price : 0 },
+    const own = plan.booked || {}, m = plan.modes.find(x => x.mode === plan.pick.mode), h = hotelById(plan.hotels, plan.pick.hotel);
+    const items = [ // val null = costo che non si conosce, fuori dal totale
+      { k: 'trasporto', label: 'Trasporto', val: 'trasporto' in own ? own.trasporto : m ? m.price + m.extra : null },
+      { k: 'alloggio', label: 'Alloggio', val: 'alloggio' in own ? own.alloggio : h ? h.price : plan.nights < 1 ? 0 : null },
       { k: 'pasti', label: 'Pasti', val: plan.food.price * plan.meals * plan.people },
     ];
-    const base = sum(items, i => i.val);
+    const base = sum(items, i => i.val), empty = items.filter(i => i.val == null).map(i => i.k);
     items.push({ k: 'imprevisti', label: `Imprevisti (${String(plan.extra).replace('.', ',')}%)`, val: base * plan.extra / 100 });
-    return { items, total: base * (1 + plan.extra / 100), missing: [...(m ? [] : ['trasporto']), ...(h || plan.nights < 1 ? [] : ['alloggio'])] };
+    return { items, total: base * (1 + plan.extra / 100), missing: empty.filter(k => !(k in own)), unpaid: empty.filter(k => k in own) };
+  }
+  // spesa scritta dall’utente: "1.250,50", "1250.5", "80 €" -> euro; null se è vuota, NaN se non è una cifra
+  function amount(text) {
+    const s = String(text ?? '').replace(/[\s€]/g, ''); if (!s) return null;
+    const v = (/^\d{1,3}(\.\d{3})+(,\d*)?$/.test(s) ? s.replace(/\./g, '') : s).replace(',', '.');
+    return /^\d+(\.\d*)?$/.test(v) && +v < 1e6 ? Math.round(v * 100) / 100 : NaN;
+  }
+
+  // ---------- scelta dell’alloggio, da conservare sul dispositivo ----------
+  // una riga per ogni alternativa, nell’ordine in cui è stata proposta: dalle scelte vere si potranno ricavare i valori delle Preferenze.
+  // Rifare la stessa ricerca nello stesso giorno, o cambiare idea dopo, aggiorna la scelta già salvata
+  function choice(plan) {
+    const { top, cats, rest = [] } = plan.hotels, round = (v, n) => v == null ? null : Math.round(v * n) / n;
+    const row = gruppo => h => ({
+      tipo: h.type, categoria: h.cat, prezzoNotte: round(h.price / plan.nights, 100), kmCentro: round(h.centre, 1000), kmMezzi: round(h.transit, 1000), voto: h.score, recensioni: h.reviews,
+      cancellazioneGratuita: h.free || plan.free === true, gruppo, scelto: h.id === plan.pick.hotel, sceltoPrima: h.id === plan.pick.before,
+    });
+    return {
+      id: [plan.from.key, plan.to.key, plan.start, plan.end, plan.adults, plan.kids.join('-'), plan.rooms, new Date(plan.when).toISOString().slice(0, 10)].join('|'), data: new Date().toISOString(),
+      viaggio: { da: plan.from.name, a: plan.to.name, paese: plan.to.cc, partenza: plan.start, ritorno: plan.end, notti: plan.nights, persone: plan.people, adulti: plan.adults, eta: [...plan.kids], camere: plan.rooms },
+      preferenze: { ...plan.prefs }, alternative: [...top.map(row('migliori')), ...cats.flatMap(c => c.items).map(row('categoria')), ...rest.map(row('altri'))],
+    };
   }
 
   // ---------- richieste al server ----------
@@ -356,6 +381,6 @@ const PLAN = (() => {
     };
   }
 
-  return { VERSION, DEFAULTS, CATS, MAX_GROUND, NO_TRANSIT, sum, median, dist, fold, nights, party, legCost, nearAirports, airports, parseFlights, airportExtra, flights, option, parseTrains, parseBuses, groundOptions, trains, buses, category, km, parseHotels, scoreCost, rankHotels, pickHotels, hotels, touristZone, currencyOf, parsePrice, food, mealsFor, hotelById, budget, serverUrl, longDate, explain, client };
+  return { VERSION, DEFAULTS, CATS, MAX_GROUND, NO_TRANSIT, sum, median, dist, fold, nights, party, legCost, nearAirports, airports, parseFlights, airportExtra, flights, option, parseTrains, parseBuses, groundOptions, trains, buses, category, km, parseHotels, scoreCost, rankHotels, pickHotels, hotels, touristZone, currencyOf, parsePrice, food, mealsFor, allHotels, hotelById, budget, amount, choice, serverUrl, longDate, explain, client };
 })();
 if (typeof module !== 'undefined') module.exports = PLAN;
