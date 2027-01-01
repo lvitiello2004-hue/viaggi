@@ -1,0 +1,249 @@
+id	nome	altri codici	nome delle suddivisioni	contorno	riquadro	bandiera
+AF	Afghanistan		Province			
+AL	Albania		Prefetture			
+DZ	Algeria		Province			
+AD	Andorra		Parrocchie	r9407		
+AO	Angola		Province			
+AG	Antigua e Barbuda		Parrocchie		-62.2 * * *	
+AR	Argentina		Province			
+AM	Armenia		Province			
+AU	Australia		Stati e territori		* * 154.5 *	
+AT	Austria		Land			
+AZ	Azerbaigian		Distretti			
+BS	Bahamas		Distretti			
+BH	Bahrein		Governatorati			
+BD	Bangladesh		Divisioni			
+BB	Barbados		Parrocchie	r7219287		
+BY	Bielorussia		Regioni			
+BE	Belgio		Province			
+BZ	Belize		Distretti			
+BJ	Benin		Dipartimenti			
+BT	Bhutan		Distretti			
+BO	Bolivia		Dipartimenti			
+BA	Bosnia ed Erzegovina		Cantoni e regioni			
+BW	Botswana		Distretti			
+BR	Brasile		Stati		* * -34 *	
+BN	Brunei		Distretti			
+BG	Bulgaria		Distretti			
+BF	Burkina Faso		Province			
+BI	Burundi		Province			
+CV	Capo Verde		Comuni			
+KH	Cambogia		Province			
+CM	Camerun		Province			
+CA	Canada		Province e territori			
+CF	Repubblica Centrafricana		Prefetture			
+TD	Ciad		Prefetture			
+CL	Cile		Regioni		-77 * * *	
+CN	Cina		Province			
+CO	Colombia		Dipartimenti		-79.2 * * *	
+KM	Comore		Isole			
+CG	Repubblica del Congo		Regioni			
+CD	Repubblica Democratica del Congo		Province			
+CR	Costa Rica		Province		* 7.9 * *	
+CI	Costa d’Avorio		Regioni			
+HR	Croazia		Regioni			
+CU	Cuba		Province			
+CY	Cipro		Distretti			
+CZ	Cechia		Regioni			
+DK	Danimarca		Regioni			
+DJ	Gibuti		Regioni			
+DM	Dominica		Parrocchie	r7161200		
+DO	Repubblica Dominicana		Province			
+EC	Ecuador		Province		-82 * * *	
+EG	Egitto		Governatorati			
+SV	El Salvador		Dipartimenti			
+GQ	Guinea Equatoriale		Province		* 0 * *	
+ER	Eritrea		Regioni			
+EE	Estonia		Contee			
+SZ	Eswatini		Distretti			
+ET	Etiopia		Regioni			
+FJ	Figi		Divisioni		176 -20 * -15	
+FI	Finlandia		Regioni			
+FR	Francia		Regioni			
+GA	Gabon		Province			
+GM	Gambia		Divisioni			
+GE	Georgia		Regioni			
+DE	Germania		Land			
+GH	Ghana		Regioni			
+GR	Grecia		Regioni			
+GD	Grenada		Parrocchie	r253960+r12483856+w24999663		
+GT	Guatemala		Dipartimenti			
+GN	Guinea		Prefetture			
+GW	Guinea-Bissau		Regioni			
+GY	Guyana		Regioni			
+HT	Haiti		Dipartimenti			
+HN	Honduras		Dipartimenti		* * * 16.9	
+HU	Ungheria		Province			
+IS	Islanda		Regioni			
+IN	India		Stati			
+ID	Indonesia		Province			
+IR	Iran		Province			
+IQ	Iraq		Province			
+IE	Irlanda		Contee			
+IT	Italia		Regioni			
+JM	Giamaica		Parrocchie			
+JP	Giappone		Prefetture		* 23 146 *	
+JO	Giordania		Province			
+KZ	Kazakistan		Regioni			
+KE	Kenya		Province			
+KI	Kiribati					
+KP	Corea del Nord		Province			
+KR	Corea del Sud		Province			
+KW	Kuwait		Province			
+KG	Kirghizistan		Regioni			
+LA	Laos		Province			
+LV	Lettonia		Comuni			
+LB	Libano		Province			
+LS	Lesotho		Distretti			
+LR	Liberia		Contee			
+LY	Libia		Distretti			
+LI	Liechtenstein		Comuni	r1155955		
+LT	Lituania		Contee			
+LU	Lussemburgo		Distretti			
+MG	Madagascar		Regioni			
+MW	Malawi		Distretti			
+MY	Malaysia		Stati			
+MV	Maldive		Atolli			
+ML	Mali		Regioni			
+MT	Malta		Comuni	r7118334+r9353903+w23465078		
+MH	Isole Marshall		Isole			
+MR	Mauritania		Regioni			
+MU	Mauritius		Distretti		57.2 -20.6 57.9 -19.9	
+MX	Messico		Stati			
+FM	Micronesia		Stati			
+MD	Moldavia		Distretti			
+MC	Monaco			r2220322		
+MN	Mongolia		Province			
+ME	Montenegro		Comuni			
+MA	Marocco		Regioni			
+MZ	Mozambico		Province			
+MM	Myanmar		Stati e regioni			
+NA	Namibia		Regioni			
+NR	Nauru		Distretti	r6299554		
+NP	Nepal		Zone			
+NL	Paesi Bassi		Province			
+NZ	Nuova Zelanda		Regioni		166 -47.4 179 -34	
+NI	Nicaragua		Dipartimenti			
+NE	Niger		Regioni			
+NG	Nigeria		Stati			
+MK	Macedonia del Nord		Comuni			
+NO	Norvegia		Contee			
+OM	Oman		Regioni			
+PK	Pakistan		Province			
+PW	Palau		Stati		* 6.5 * *	
+PA	Panama		Province			
+PG	Papua Nuova Guinea		Province			
+PY	Paraguay		Dipartimenti			
+PE	Perù		Dipartimenti			
+PH	Filippine		Regioni			
+PL	Polonia		Voivodati			
+PT	Portogallo		Distretti		-10 36 -6 43	
+QA	Qatar		Municipalità			
+RO	Romania		Distretti			
+RU	Russia		Regioni			
+RW	Ruanda		Province			
+KN	Saint Kitts e Nevis		Parrocchie	r5283162+r5820117		
+LC	Saint Lucia		Quartieri	r9274241		
+VC	Saint Vincent e Grenadine		Parrocchie			
+WS	Samoa		Distretti			
+SM	San Marino		Castelli	r54624		
+ST	São Tomé e Príncipe		Isole			
+SA	Arabia Saudita		Province			
+SN	Senegal		Regioni			
+RS	Serbia		Distretti			
+SC	Seychelles		Distretti		55 -5 56.2 -3.6	
+SL	Sierra Leone		Province			
+SG	Singapore		Distretti	SGP		
+SK	Slovacchia		Regioni			
+SI	Slovenia		Comuni			
+SB	Isole Salomone		Province			
+SO	Somalia		Regioni			
+ZA	Sudafrica		Province		* -36 * *	
+SS	Sud Sudan		Stati			
+ES	Spagna		Comunità autonome		-10 35 5 44	
+LK	Sri Lanka		Distretti			
+SD	Sudan		Stati			
+SR	Suriname		Distretti			
+SE	Svezia		Contee			
+CH	Svizzera		Cantoni			
+SY	Siria	IL	Province			
+TJ	Tagikistan		Regioni			
+TZ	Tanzania		Regioni			
+TH	Thailandia		Province			
+TL	Timor Est		Distretti			
+TG	Togo		Regioni			
+TO	Tonga		Distretti		* -22 * -18	
+TT	Trinidad e Tobago		Regioni			
+TN	Tunisia		Governatorati			
+TR	Turchia		Province			
+TM	Turkmenistan		Province			
+TV	Tuvalu					
+UG	Uganda		Distretti			
+UA	Ucraina		Regioni			
+AE	Emirati Arabi Uniti		Emirati			
+GB	Regno Unito		Nazioni		-9 * * *	
+US	Stati Uniti		Stati		-125 24 -66 50	
+UY	Uruguay		Dipartimenti			
+UZ	Uzbekistan		Regioni			
+VU	Vanuatu		Province			
+VE	Venezuela		Stati		* * * 13	
+VN	Vietnam		Province			
+YE	Yemen		Governatorati			
+ZM	Zambia		Province			
+ZW	Zimbabwe		Province			
+PS	Palestina	IL	Territori			
+TW	Taiwan		Contee e città		119.2 21.5 122.2 25.7	
+VA	Città del Vaticano			r36989		
+XK	Kosovo		Comuni			
+EH	Sahara Occidentale	MA	Regioni			
+CK	Isole Cook		Isole			
+NU	Niue			r3548481		
+SML	Somaliland	SO				Flag of Somaliland.svg
+NCY	Cipro del Nord	CY				Flag of the Turkish Republic of Northern Cyprus.svg
+TRN	Transnistria	MD	Distretti			Flag of Transnistria (state).svg
+ABK	Abcasia	GE				Flag of the Republic of Abkhazia.svg
+OSS	Ossezia del Sud	GE				Flag of South Ossetia.svg
+AI	Anguilla		Distretti	r9355587+w22636920	-63.3 18.1 -62.9 18.32	
+AS	Samoa Americane	US	Distretti		* * * -12	
+AW	Aruba	NL		r1400181		
+AX	Isole Åland	FI	Comuni			
+BL	Saint-Barthélemy	FR		r1363079		
+BM	Bermuda		Parrocchie			
+BQ	Caraibi Olandesi	NL	Isole	r4266671	-69 12 -68 13	
+BV	Isola Bouvet	NO		r13360562		
+CC	Isole Cocos	AU		r4484777+w160030162+w220328299+r11656673+r9356284		
+CW	Curaçao	NL		r2867318+r13344165		
+CX	Isola di Natale	AU		r6365444		
+FK	Isole Falkland					
+FO	Fær Øer					
+GG	Guernsey			r1711291+r1973200+r1973199		
+GI	Gibilterra			GIB		
+GL	Groenlandia		Comuni			
+GS	Georgia del Sud e Sandwich Australi				-39 -55.2 -35 -53	
+GU	Guam	US		r1152532		
+HK	Hong Kong	CN	Distretti			
+HM	Isole Heard e McDonald	AU				
+IM	Isola di Man			IMN		
+IO	Territorio Britannico dell’Oceano Indiano					
+JE	Jersey			r6031891	-2.26 49.15 -2 49.27	
+KY	Isole Cayman					
+MF	Saint-Martin	FR		r63064-r1231790		
+MO	Macao	CN				
+MP	Isole Marianne Settentrionali	US	Isole			
+MS	Montserrat		Parrocchie	r9358943		
+NC	Nuova Caledonia	FR	Province		163 -23 168.6 -19.4	
+NF	Isola Norfolk	AU		r2386068		
+PF	Polinesia Francese	FR	Arcipelaghi			
+PM	Saint-Pierre e Miquelon	FR	Comuni			
+PN	Isole Pitcairn					
+PR	Porto Rico	US			-67.4 * * *	
+SH	Sant’Elena, Ascensione e Tristan da Cunha		Isole			
+SJ	Svalbard e Jan Mayen	NO			* 76 * *	
+SX	Sint Maarten	NL		r63064&r1231790		
+TC	Isole Turks e Caicos		Isole			
+TF	Terre Australi Francesi	FR	Isole		68 -50.5 71 -48	
+TK	Tokelau					
+UM	Isole Minori Esterne degli Stati Uniti	US	Isole			
+VG	Isole Vergini Britanniche					
+VI	Isole Vergini Americane	US	Isole			
+WF	Wallis e Futuna	FR	Regni			

@@ -13,7 +13,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <div id="map"></div>
@@ -28,6 +28,9 @@
   </form>
   <button id="menuBtn" aria-label="Menu">
     <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+  </button>
+  <button id="pinsBtn" aria-label="I miei viaggi">
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19.5V13a7 7 0 0 1 14 0v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2Z"/><path d="M9 6.4V3.9a1.6 1.6 0 0 1 1.6-1.6h2.8a1.6 1.6 0 0 1 1.6 1.6v2.5"/><path d="M8.5 21.3v-4.8a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5v4.8M9.2 11.2h5.6"/></svg>
   </button>
 </header>
 
@@ -47,10 +50,13 @@
 <div id="dialog" hidden><div class="box"><p id="dlgText"></p><div class="row"><button id="dlgNo" class="ghost">Annulla</button><button id="dlgYes" class="danger">Elimina</button></div></div></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
-<script src="db.js?v=10"></script>
-<script src="poi.js?v=10"></script>
-<script src="plan.js?v=10"></script>
-<script src="attrazioni.js?v=10"></script>
-<script src="app.js?v=10"></script>
+<script src="db.js?v=13"></script>
+<script src="poi.js?v=13"></script>
+<script src="plan.js?v=13"></script>
+<script src="tratte.js?v=13"></script>
+<script src="attrazioni.js?v=13"></script>
+<script src="tappe.js?v=13"></script>
+<script src="pin.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

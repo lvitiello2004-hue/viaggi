@@ -2,7 +2,7 @@
 // 1. Wikivoyage in inglese: guide scritte dai viaggiatori, gratis e senza chiave (licenza CC BY-SA: la fonte va indicata).
 // 2. Google Maps, attraverso il server: una ricerca di SerpApi per attrazione, solo per i prezzi che mancano o sono vecchi.
 const SIGHTS = (({ dist, currencyOf, CODES }, { tokens }) => {
-  const MAX = 12;                  // attrazioni per viaggio
+  const MAX = 12;                  // attrazioni per tappa
   const MAPS = 5;                  // ricerche su Google Maps per viaggio: è anche il limite del server per chi usa un invito
   const OLD = 3 * 365 * 864e5;     // un prezzo di Wikivoyage rivisto prima di così si ricontrolla su Google Maps
   const TOP = 500;                 // € a persona: oltre è un errore di lettura o una visita privata
@@ -191,9 +191,10 @@ const SIGHTS = (({ dist, currencyOf, CODES }, { tokens }) => {
   // sights: [{ id, n: nome, a: altri nomi, d: tipo, c: [lon, lat], s: notorietà }]; quelle con src 'tuo' hanno già il prezzo scritto dall'utente
   // restituisce { list: le stesse con price (€ a persona, null = non trovato), src, year, link, who; ok: ha risposto almeno una fonte }
   // src: wikivoyage, maps, solito = di solito gratis, compreso = nel biglietto di who
-  async function prices(api, cache, to, sights, fetcher) {
+  // share.left = ricerche su Google Maps ancora disponibili: con più tappe si dividono tra tutte
+  async function prices(api, cache, to, sights, fetcher, share = { left: MAPS }) {
     if (sights.every(s => s.src === 'tuo')) return { list: sights, ok: true };
-    const local = currencyOf(to.cc), spots = [to.center]; let rates, ok = false, left = MAPS;
+    const local = currencyOf(to.cc), spots = [to.center]; let rates, ok = false;
     const euro = async (v, cur) => {
       if (v == null || !cur) return null;
       if (cur !== 'EUR' && v) { rates = rates || api.rates().then(l => Object.fromEntries(l.map(r => [r.quote, r.rate])), () => ({})); v /= (await rates)[cur]; }
@@ -208,7 +209,7 @@ const SIGHTS = (({ dist, currencyOf, CODES }, { tokens }) => {
       return v == null ? { ...base, price: null, src: '' } : { ...base, price: v, src: 'wikivoyage', year: +l.e.slice(0, 4) || null, link: `${WIKI}wiki/${encodeURIComponent(l.g.replace(/ /g, '_'))}`, l, old: !l.e || Date.now() - Date.parse(l.e) > OLD };
     }));
     // prima quelle senza prezzo, dopo le altre quelle spesso gratis, poi quelle con un prezzo vecchio (un ingresso gratis di solito resta gratis); tra loro le più note
-    const spend = () => left > 0 && left-- > 0, turn = x => x.price != null ? 2 : MAYBE.test(x.d) ? 1 : 0;
+    const spend = () => share.left > 0 && share.left-- > 0, turn = x => x.price != null ? 2 : MAYBE.test(x.d) ? 1 : 0;
     const rank = x => kin(x.id).indexOf(x.id), main = l => out.filter(x => x.l === l).sort((a, b) => rank(a) - rank(b) || b.s - a.s)[0]; // tra luoghi con lo stesso biglietto, quello principale
     const ask = out.filter(x => x.src !== 'tuo' && (x.price == null ? !OPEN.test(x.d) : x.old && x.price > 0)).sort((a, b) => turn(a) - turn(b) || b.s - a.s)
       .filter(x => !x.l || x === main(x.l)); // lo stesso biglietto si ricontrolla una volta sola

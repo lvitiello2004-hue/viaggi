@@ -34,6 +34,9 @@ eq([sent[0].url.origin, ...[...sent[0].url.searchParams].map(x => x.join('=')).s
 for (const [q, passa] of [['q=Uffizi&ll=@43.7,11.2,17z&type=search&hl=it&gl=it&data=x', ['engine=google_maps', 'gl=it', 'hl=it', 'll=@43.7,11.2,17z', 'q=Uffizi', 'type=search']], ['place_id=ChIJ123&hl=it&gl=it&data_id=x', ['engine=google_maps', 'gl=it', 'hl=it', 'place_id=ChIJ123']]]) {
   await go('/cerca?engine=google_maps&' + q); eq([...sent[0].url.searchParams].filter(([k]) => k !== 'api_key').map(x => x.join('=')).sort(), passa);
 }
+// più tappe: Omio, e i voli con il ritorno da un'altra città
+for (const [q, passa] of [['omio&departure_id=378980&arrival_id=378268&outbound_date=2027-07-17&outbound_time=08:00&adults=2&youth_ages=5&currency=EUR&hl=it&return_date=2027-07-19&api_key=altra', ['adults=2', 'arrival_id=378268', 'currency=EUR', 'departure_id=378980', 'engine=omio', 'hl=it', 'outbound_date=2027-07-17', 'outbound_time=08:00', 'youth_ages=5']],
+  ['google_flights&type=3&multi_city_json=%5B%7B%22date%22%3A%222027-07-14%22%7D%5D&show_hidden=true', ['engine=google_flights', 'multi_city_json=[{"date":"2027-07-14"}]', 'type=3']]]) { await go('/cerca?engine=' + q); eq([...sent[0].url.searchParams].filter(([k]) => k !== 'api_key').map(x => x.join('=')).sort(), passa); }
 answer = () => new Response(`Invalid API key ${KEY}`, { status: 401 });
 eq(await got(await go('/cerca?engine=booking&q=x')), [502, { errore: 'serpapi', stato: 401, messaggio: 'Invalid API key ***' }]);
 eq(await got(await go('/cerca?engine=booking&q=x', { env: { ...ENV, SERPAPI_KEY: undefined } })), [503, { errore: 'manca_serpapi' }]);
@@ -53,7 +56,10 @@ eq([sent.length, sent[0].url.pathname, sent[0].url.search, sent[0].headers.Autho
 eq(JSON.parse(sent[0].body), { routes: [{ from: 'Naples', to: 'Milan', date: '2027-02-26' }, { from: 'Milan', to: 'Naples', date: '2027-02-28' }], adults: 3 });
 await go('/autobus', { method: 'POST', body: { ...trip, adults: 2, kids5: 1, kids14: 1, altro: 9 } });
 eq(JSON.parse(sent[0].body), { routes: ['Naples, IT -> Milan, IT'], dates: ['2027-02-26'], returnDate: '2027-02-28', adults: 2, children0to5: 1, children6to14: 1, currency: 'EUR', locale: 'en', availableOnly: true });
-for (const bad of ['non json', 'null', '[]', { ...trip, from: '' }, { ...trip, from: '123' }, { ...trip, from: 'a'.repeat(81) }, { ...trip, to: '<b>x' }, { ...trip, fromCc: 'ITA' }, { ...trip, date: '26/02/2027' }, { ...trip, adults: 0 }, { ...trip, adults: 10 }, { ...trip, adults: '3' }, { ...trip, kids5: -1 }])
+const { returnDate, ...single } = trip;   // sola andata, tra due tappe o verso la prima
+await go('/treni', { method: 'POST', body: single }); eq(JSON.parse(sent[0].body), { routes: [{ from: 'Naples', to: 'Milan', date: '2027-02-26' }], adults: 3 });
+await go('/autobus', { method: 'POST', body: { ...single, adults: 2 } }); eq(JSON.parse(sent[0].body), { routes: ['Naples, IT -> Milan, IT'], dates: ['2027-02-26'], adults: 2, children0to5: 0, children6to14: 0, currency: 'EUR', locale: 'en', availableOnly: true });
+for (const bad of ['non json', 'null', '[]', { ...trip, returnDate: '28/02/2027' }, { ...trip, returnDate: 5 }, { ...trip, from: '' }, { ...trip, from: '123' }, { ...trip, from: 'a'.repeat(81) }, { ...trip, to: '<b>x' }, { ...trip, fromCc: 'ITA' }, { ...trip, date: '26/02/2027' }, { ...trip, adults: 0 }, { ...trip, adults: 10 }, { ...trip, adults: '3' }, { ...trip, kids5: -1 }])
   eq([...await got(await go('/treni', { method: 'POST', body: bad })), sent.length], [400, { errore: 'dati' }, 0], JSON.stringify(bad));
 for (const to of ['東京', 'Sant’Agata de’ Goti', "L'Aquila", 'Saint-Étienne']) eq((await go('/treni', { method: 'POST', body: { ...trip, to } })).status, 200, to);
 // una ricerca lunga si segue a tappe; se viene interrotta valgono i risultati già trovati
@@ -88,6 +94,7 @@ eq(await begin(anna, 'Napoli|Londra'), [200, { ok: true }]);   // finché nessun
 const start = now, dal = Date.parse('2027-01-31T00:00Z'); eq((await as(anna, find('google_flights')))[0], 200);
 eq(await begin(anna, 'Napoli|Bilbao'), [403, { errore: 'limite', dal }]); eq(await begin(anna, 'Napoli|Londra'), [200, { ok: true }]);   // lo stesso viaggio si può ripetere
 eq([await as(anna, '/stato'), await list()], [[200, { utente: { nome: 'Anna', quando: now, dal } }], [['Anna', now, dal], ['Marco', null, null]]]);
+eq([...await as(anna, find('omio')), sent.length], [...no('non_concessa'), 0]);   // i viaggi con più tappe per ora sono solo del proprietario
 eq((await as(anna, find('google_flights')))[0], 200); eq((await as(anna, find('google_flights', 2)))[0], 200); eq((await as(anna, find('google_flights', 2)))[0], 200);   // identiche entro un'ora: gratuite
 answer = () => new Response('guasto', { status: 500 }); eq((await as(anna, find('google_flights', 2)))[0], 502); answer = services; eq(await as(anna, find('google_flights', 3)), no('ripetuta'));   // se fallisce una ripetizione non si restituisce nulla
 const many = async (engine, n) => (await Promise.all([...Array(n)].map((_, i) => as(anna, find(engine, i))))).filter(x => x[0] === 200).length;
