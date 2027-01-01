@@ -867,6 +867,80 @@ async function importBackup(file) {
   } catch { toast('Questo file non è un backup valido'); }
 }
 
+// ---------- i miei viaggi: i pin dei Paesi visitati ----------
+const DATA_V = 1; // alzare quando cambiano data/paesi.json, data/confini.json o data/pin
+const pinFiles = new Map();
+function pinFile(u) { // si legge una volta sola; se la rete manca si riprova alla prossima apertura
+  if (!pinFiles.has(u)) pinFiles.set(u, fetch(`data/${u}?v=${DATA_V}`).then(r => { if (!r.ok) throw new Error(u); return r.json(); }).catch(e => { pinFiles.delete(u); throw e; }));
+  return pinFiles.get(u);
+}
+let atlas = null, pinList = null, pinsAt = { y: 0, open: false }, pinN = 0;
+async function readPins() {
+  if (!atlas) { pinList = (await pinFile('paesi.json')).sort((a, b) => a.n.localeCompare(b.n, 'it')); atlas = PIN.atlas(pinList); }
+  if (atlas.needsBorders(trips, today())) atlas.setBorders(await pinFile('confini.json'));
+  return atlas.visited(trips, today());
+}
+// un pin ha la forma del posto: grigio se non è visitato, altrimenti con la bandiera stesa nel rettangolo flag.b [x, y, larghezza, altezza]
+function pinSVG(d, flag) {
+  const id = 'pin' + ++pinN, svg = (cls, body) => `<svg class="pinSvg${cls}" viewBox="-1 -1 102 102" aria-hidden="true">${body}</svg>`;
+  if (!flag) return svg(' off', `<path d="${d}"/>`);
+  return svg('', `<g class="base"><path id="${id}" d="${d}"/></g><clipPath id="${id}c"><use href="#${id}"/></clipPath><image clip-path="url(#${id}c)" preserveAspectRatio="none" ${flagAttrs(flag).map(([k, v]) => `${k}="${esc(v)}"`).join(' ')}/><use class="edge" href="#${id}"/>`);
+}
+const flagAttrs = ({ src, b }) => [...(src ? [['href', src]] : []), ...['x', 'y', 'width', 'height'].map((k, i) => [k, +b[i].toFixed(1)])];
+const flagSrc = f => `data/bandiere/${f.toLowerCase()}.webp`;
+const pinCell = (p, flag, tap) => tap ? `<button class="pinCell" data-pin="${esc(p.id)}">${pinSVG(p.d, flag)}<span>${esc(p.n)}</span></button>` : `<div class="pinCell${flag ? '' : ' off'}"${p.g ? ` data-part="${esc(p.g)}"` : ''}>${pinSVG(p.d, flag)}<span>${esc(p.n)}</span></div>`;
+const pinBar = (id, back, title) => `<div class="bar"><button class="iconBtn" id="${id}">${back}</button><span class="t">${esc(title)}</span><span style="width:44px"></span></div>`;
+const PIN_ERR = '<p class="empty" style="margin-top:16px">Non riesco a caricare i pin: controlla la connessione e riapri questa schermata.</p>';
+
+$('#pinsBtn').onclick = () => { pinsAt = { y: 0, open: false }; openPins(); };
+async function openPins() {
+  closeSheet();
+  openPage(pinBar('pnClose', 'Chiudi', 'I miei viaggi') + '<div id="pinsBody"><div class="loading">Carico i pin…</div></div>');
+  $('#pnClose').onclick = closePage;
+  const box = $('#pinsBody'); let got;
+  try { got = await readPins(); } catch { box.innerHTML = PIN_ERR; return; }
+  if (!box.isConnected) return; // nel frattempo la schermata è stata chiusa
+  const mine = pinList.filter(p => got.has(p.id));
+  box.innerHTML = `${mine.length ? `<div class="pins">${mine.map(p => pinCell(p, { src: flagSrc(p.id), b: p.b }, true)).join('')}</div>` : '<p class="empty" style="margin:16px 0">Ancora nessun pin. Quando un trip è iniziato, i Paesi delle sue tappe compaiono qui con la loro bandiera.</p>'}
+    <details class="drop" id="pnNot"><summary class="caps">NOT FOUND<span class="chev">›</span></summary><div class="pins"></div></details>
+    <p class="poiSrc">Forme da Natural Earth e © OpenStreetMap contributors. Bandiere da flag-icons, Hata e Wikimedia Commons: <a href="data/bandiere/crediti.html" target="_blank" rel="noopener">autori e licenze</a>.</p>`;
+  const not = $('#pnNot'), fill = () => { const g = not.querySelector('.pins'); if (not.open && !g.firstChild) g.innerHTML = pinList.filter(p => !got.has(p.id)).map(p => pinCell(p)).join(''); };
+  not.open = pinsAt.open; fill();
+  not.ontoggle = () => { pinsAt.open = not.open; fill(); };
+  $('#page').scrollTop = pinsAt.y;
+  $('#pageBody').onclick = e => { const b = e.target.closest('[data-pin]'); if (b) { pinsAt.y = $('#page').scrollTop; openPin(atlas.get(b.dataset.pin), got.get(b.dataset.pin)); } };
+}
+async function openPin(p, v) {
+  const stat = (label, value, cls = '') => `<div><small>${label}</small><b${cls}>${value}</b></div>`;
+  openPage(`${pinBar('pnBack', 'Indietro', p.n)}
+    <div class="pinTop">${pinSVG(p.d, { src: flagSrc(p.id), b: p.b })}<div class="stats">${stat('Tappe registrate', v.total)}${stat('Tappe diverse', v.different)}${stat('La più recente', v.last ? fmtDate(v.last) : 'Senza data', ' class="d"')}</div></div>
+    ${p.s ? `<details class="drop" open><summary>${esc(p.s)}<span class="chev">›</span></summary><div id="pnParts"><div class="loading">Carico i pin…</div></div></details>` : ''}`);
+  $('#pnBack').onclick = openPins;
+  if (!p.s) return;
+  const box = $('#pnParts'); let list;
+  try {
+    const d = await pinFile(`pin/${p.id}.json`), from = d.f || [p.id];
+    list = PIN.parts(p.id, d, Object.fromEntries(await Promise.all(from.map(async k => [k, await pinFile(`admin1/${k}.json`)]))));
+  } catch { box.innerHTML = PIN_ERR; return; }
+  if (!box.isConnected) return;
+  const seen = PIN.visitedParts(v, list), state = x => ({ src: flagSrc(p.id), b: p.k ? x.b : coverBox(x.b, 4 / 3) });
+  list.sort((a, b) => seen.has(b.g) - seen.has(a.g) || a.n.localeCompare(b.n, 'it'));
+  const far = x => x.f?.includes('.'); // la bandiera non è tra quelle dell'app: arriva da Wikimedia Commons
+  box.innerHTML = `<div class="pins">${list.map(x => pinCell(x, seen.has(x.g) ? far(x) ? { b: x.b } : x.f ? { src: flagSrc(x.f), b: x.b } : state(x) : null)).join('')}</div>`;
+  for (const x of list) if (seen.has(x.g) && far(x)) {
+    const el = box.querySelector(`[data-part="${CSS.escape(x.g)}"] image`), put = f => flagAttrs(f).forEach(([k, val]) => el.setAttribute(k, val));
+    const i = new Image(), src = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(x.f)}?width=500`;
+    i.onload = () => put({ src, b: coverBox(x.b, i.naturalWidth / i.naturalHeight) });
+    i.onerror = () => put(state(x));
+    i.src = src;
+  }
+}
+// la bandiera copre tutta la sagoma senza deformarsi più di 1,4 volte: quello che avanza esce dai bordi
+function coverBox([x, y, w, h], r) {
+  const K = 1.4, tall = h * r > w, W = tall ? Math.max(w, h * r / K) : w, H = tall ? h : Math.max(h, w / r / K);
+  return [x + (w - W) / 2, y + (h - H) / 2, W, H];
+}
+
 // ---------- impostazioni (solo su questo dispositivo) ----------
 const conf = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('viaggi.' + k)) ?? d; } catch { return d; } },

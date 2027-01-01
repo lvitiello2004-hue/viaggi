@@ -60,6 +60,6 @@ const STOPS = (({ dist }, { tokens }) => {
     const az = (a, b) => !a.name - !b.name || (a.name || '').localeCompare(b.name || '', 'it'); // chi non ha nome in fondo
     return out.sort((a, b) => a.cats ? sum(b.cats) - sum(a.cats) || recent(a.all[0], b.all[0]) || az(a, b) : az(a, b));
   }
-  return { same, groups, items };
+  return { plain, same, groups, items };
 })(typeof module === 'undefined' ? PLAN : require('./plan.js'), typeof module === 'undefined' ? POI : require('./poi.js'));
 if (typeof module !== 'undefined') module.exports = STOPS;
