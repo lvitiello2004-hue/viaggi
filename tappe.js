@@ -37,11 +37,8 @@ const STOPS = (({ dist }, { tokens }) => {
   const sum = cats => Object.values(cats || {}).reduce((a, v) => a + v, 0);
   const when = t => t.end || t.start || '';
   const recent = (a, b) => when(b.t).localeCompare(when(a.t)) || (b.t.updated || 0) - (a.t.updated || 0);
-  // voto medio, categoria per categoria; una scheda con tutti zeri è una scheda senza voti e non abbassa la media
-  function average(list) {
-    const voted = list.filter(r => sum(r.cats)), of = voted.length ? voted : list;
-    return Object.fromEntries(Object.keys(of[0].cats).map(c => [c, of.reduce((a, r) => a + (r.cats[c] || 0), 0) / of.length]));
-  }
+  // voto medio, categoria per categoria; contano anche le schede con tutti i voti a zero
+  const average = list => Object.fromEntries(Object.keys(list[0].cats).map(c => [c, list.reduce((a, r) => a + (r.cats[c] || 0), 0) / list.length]));
   // le voci di una categoria ('restaurants', 'lodgings', 'shops', 'places') da tutti i trip della tappa.
   // Lo stesso posto in più trip è una voce sola: dati del trip più recente, voto medio, e in all le singole schede [{ t, r }]
   function items(group, k) {

@@ -41,7 +41,7 @@ eq(S.items(p, 'lodgings'), []);
 
 const two = (a, b) => S.items(S.groups([trip('A', '2025-01-01', stop('k', 'X', PALMA, { restaurants: [a] })), trip('B', '2026-01-01', stop('k', 'X', PALMA, { restaurants: [b] }))])[0], 'restaurants');
 eq(two(rest('Burger', [1, 1, 1, 1, 1], at), rest('Burger', [0, 1, 0, 0, 0], far)).length, 2);       // due locali della stessa catena
-eq(two(rest('Burger', [1, 1, 1, 1, 1], at), rest('Burger', [0, 0, 0, 0, 0], at))[0].cats, cats(1, 1, 1, 1, 1)); // la scheda senza voti non abbassa la media
+eq(two(rest('Burger', [1, 1, 1, 1, 1], at), rest('Burger', [0, 0, 0, 0, 0], at))[0].cats, cats(.5, .5, .5, .5, .5)); // i voti lasciati a zero contano: 5 e 0 fanno 2,5
 eq(two(rest('Burger', [0, 0, 0, 0, 0]), rest('Burger', [0, 0, 0, 0, 0]))[0].cats, cats(0, 0, 0, 0, 0));
 eq(names(two(rest('Uno', [1, 1, 1, 1, 0]), rest('Due', [0, 1, 1, 1, 1]))), ['Due', 'Uno']);         // a parità di voto il trip più recente
 eq(crociera.stops[0].restaurants[0].cats, cats(1, 1, 1, 1, .5));                                    // i trip salvati non cambiano
