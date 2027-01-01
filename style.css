@@ -147,7 +147,8 @@ input[type=date].in{min-height:46px}
 .dot.plan{background:var(--plan2)}
 .dot.home{background:var(--home)}
 .chev{color:var(--muted);font-size:20px}
-.route{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.route{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;margin-top:14px}
+.route .dot{display:inline-block;margin-right:8px;vertical-align:.08em}
 .route .arrow{color:var(--muted);font-weight:400}
 .homeRow{display:flex;align-items:center;gap:8px;margin:4px 0 12px}
 .homeRow small{color:var(--muted)}
@@ -252,7 +253,6 @@ h5{font-size:14px;color:var(--muted);margin:16px 0 0;font-weight:600}
 .had{padding:0 0 10px 36px}
 @media(max-width:360px){.check+.cat,.had{padding-left:0}}
 .had h5{margin:8px 0 0}
-.had select.in{width:auto;max-width:70%;padding:9px 10px}
 .had1{margin:0 0 4px;font-size:15px}
 .hm{display:flex;align-items:center;gap:6px;flex:none}
 .hm input.in{width:52px;text-align:right;padding:9px 10px}
@@ -282,3 +282,29 @@ h5{font-size:14px;color:var(--muted);margin:16px 0 0;font-weight:600}
 .ast{flex:none;width:44px;height:44px;margin:-9px 0 -9px -8px;padding:9px 0 0;background:none;border:0;color:var(--star);font-size:30px;font-weight:700;line-height:1}
 .ast[aria-expanded=true]{color:var(--ink)}
 .astKey{color:var(--star);font-size:20px;line-height:0;vertical-align:-4px}
+/* pianificazione con più tappe */
+.calc{display:flex;align-items:center;min-height:46px;padding:0 12px;border:1px dashed var(--line);border-radius:12px;color:var(--muted)}
+.addOne{margin-top:12px}
+.adding{margin-top:10px}
+.stops{list-style:none;margin:0;padding:0}
+.stops li{padding:8px 0 10px;border-bottom:1px solid var(--line)}
+.stopTop{display:flex;align-items:center;gap:6px}
+.stopTop>b{width:24px;height:24px;flex:none;border-radius:50%;background:var(--plan);font-size:14px;line-height:24px;text-align:center}
+.stopTop>span{flex:1;margin-left:4px;font-weight:600;overflow-wrap:anywhere}
+.stopTop small{display:block;color:var(--muted);font-weight:400}
+.stopTop button{width:40px;height:44px;flex:none;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-size:20px;line-height:1}
+.stopTop button:disabled{opacity:.35;cursor:default}
+.stops .cat{padding-left:34px}
+.stops .miss{margin:4px 0 0 34px}
+#plStops select.in,.had select.in{width:auto;max-width:64%;padding:9px 10px}
+#plStops>.ghost,#plStops>.adding{margin-top:12px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.tabs button{max-width:100%;min-height:42px;padding:0 14px;border-radius:21px;border:1px solid var(--line);background:none;color:var(--muted);font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabs button.on{background:var(--plan);border-color:var(--plan);color:#fff}
+.fold>summary{font-size:16px;align-items:center}
+.fold[open]>summary{padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.fold.stay{border-color:var(--plan)}
+.sumTop{flex:1;overflow-wrap:anywhere}
+.sumTop small{display:block;color:var(--muted);font-weight:400;font-size:13px;line-height:1.4}
+.sumPrice{flex:none;white-space:nowrap}
+.card.fold>summary .chev{margin-left:0}

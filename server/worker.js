@@ -2,31 +2,32 @@
 // Custodisce le chiavi dei servizi e inoltra solo le ricerche previste. Le chiavi NON stanno qui:
 // si inseriscono nel pannello di Cloudflare (Settings > Variables and Secrets, tipo Secret):
 //   CODICE        codice d'accesso scelto dal proprietario (almeno 12 caratteri), da scrivere nelle Preferenze dell'app
-//   SERPAPI_KEY   chiave di SerpApi: voli, alloggi, ristoranti, biglietti delle attrazioni
+//   SERPAPI_KEY   chiave di SerpApi: voli, alloggi, ristoranti, biglietti delle attrazioni, spostamenti tra le tappe (Omio)
 //   APIFY_TOKEN   chiave di Apify: treni e autobus
 // Chi conosce CODICE è il proprietario: non ha limiti e può invitare altri utenti. Ogni invitato ha un codice suo
-// e può fare una pianificazione al mese: il conteggio sta qui, nel Registro, quindi dall'app non si può aggirare.
+// e può fare una pianificazione al mese, con una tappa sola: il conteggio sta qui, nel Registro, quindi dall'app non si può aggirare.
 const ORIGINS = ['https://lvitiello2004-hue.github.io'];
 const okOrigin = o => ORIGINS.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o || '');
 
 // ricerche ammesse su SerpApi, con i soli parametri che servono all'app: tutto il resto viene ignorato
 const ENGINES = {
-  google_flights: ['hl', 'gl', 'currency', 'type', 'departure_id', 'arrival_id', 'outbound_date', 'return_date', 'adults', 'children', 'infants_on_lap', 'infants_in_seat', 'departure_token'],
+  google_flights: ['hl', 'gl', 'currency', 'type', 'departure_id', 'arrival_id', 'outbound_date', 'return_date', 'adults', 'children', 'infants_on_lap', 'infants_in_seat', 'departure_token', 'multi_city_json'],
+  omio: ['hl', 'currency', 'departure_id', 'arrival_id', 'outbound_date', 'outbound_time', 'adults', 'youth_ages'], // solo per il proprietario: vedi QUOTA
   booking: ['hl', 'currency', 'q', 'check_in_date', 'check_out_date', 'adults', 'children', 'children_ages', 'rooms', 'free_cancellation', 'property_types', 'limit'],
   google_maps: ['hl', 'gl', 'q', 'll', 'type', 'start', 'place_id'],
 };
 
 // servizi di Apify per treni e autobus; max = spesa massima in dollari per ogni ricerca,
-// così un percorso molto trafficato non consuma da solo il credito del mese
+// così un percorso molto trafficato non consuma da solo il credito del mese. Senza returnDate si cerca la sola andata
 const ACTORS = {
   treni: {
     id: 'polyglot-data~trenitalia-italo-train-prices', max: 0.25,
-    input: b => ({ routes: [{ from: b.from, to: b.to, date: b.date }, { from: b.to, to: b.from, date: b.returnDate }], adults: b.adults }),
+    input: b => ({ routes: [{ from: b.from, to: b.to, date: b.date }, ...(b.returnDate ? [{ from: b.to, to: b.from, date: b.returnDate }] : [])], adults: b.adults }),
   },
   autobus: {
     id: 'om_kh~flixbus-scraper', max: 0.15,
     input: b => ({
-      routes: [`${b.from}, ${b.fromCc} -> ${b.to}, ${b.toCc}`], dates: [b.date], returnDate: b.returnDate,
+      routes: [`${b.from}, ${b.fromCc} -> ${b.to}, ${b.toCc}`], dates: [b.date], ...(b.returnDate && { returnDate: b.returnDate }),
       adults: b.adults, children0to5: b.kids5, children6to14: b.kids14, currency: 'EUR', locale: 'en', availableOnly: true,
     }),
   },
@@ -38,7 +39,8 @@ const WAIT = 25;  // secondi di attesa per ogni richiesta: se non basta, l'app r
 
 // ---------- utenti invitati ----------
 // ricerche concesse a ogni pianificazione. Quelle di SerpApi sono al massimo 13: con 250 al mese, tolta la riserva, bastano per 15 persone.
-// Google Maps: 2 per i ristoranti e 5 per i biglietti delle attrazioni. Treni e autobus ne hanno una in più, per riprovare se cade la connessione
+// Google Maps: 2 per i ristoranti e 5 per i biglietti delle attrazioni. Treni e autobus ne hanno una in più, per riprovare se cade la connessione.
+// Ciò che qui non compare (omio, per i viaggi con più tappe) agli invitati non è concesso
 const QUOTA = { google_flights: 2, booking: 4, google_maps: 7, treni: 2, autobus: 2 };
 const PIENO = QUOTA.google_flights + QUOTA.booking + QUOTA.google_maps;
 const RISERVA = 50;       // ricerche di SerpApi e dollari di Apify che gli invitati lasciano sempre al proprietario
@@ -98,6 +100,7 @@ export class Registro {
   async usa(k, { tipo, cosa }) {
     const u = await this.db.get(k), now = Date.now(), terra = Object.hasOwn(ACTORS, tipo);
     if (!u) return { errore: 'invito' };
+    if (!Object.hasOwn(QUOTA, tipo)) return { errore: 'non_concessa' };
     if (now > u.quando + GIORNO + ORA) return { errore: 'non_iniziata' };
     if (terra && !u.terra) return { errore: 'riserva_apify' };
     const fatte = u.fatte.filter(f => f.tipo === tipo);
@@ -117,8 +120,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const city = v => typeof v === 'string' && v.length <= 80 && /\p{L}/u.test(v) && !/[<>\n\r]/.test(v);
 const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 function readTrip(b) {
-  const t = { from: b?.from, to: b?.to, fromCc: b?.fromCc, toCc: b?.toCc, date: b?.date, returnDate: b?.returnDate, adults: b?.adults, kids5: b?.kids5 ?? 0, kids14: b?.kids14 ?? 0 };
-  const ok = city(t.from) && city(t.to) && /^[A-Z]{2}$/.test(t.fromCc) && /^[A-Z]{2}$/.test(t.toCc) && DATE.test(t.date) && DATE.test(t.returnDate)
+  const t = { from: b?.from, to: b?.to, fromCc: b?.fromCc, toCc: b?.toCc, date: b?.date, returnDate: b?.returnDate ?? '', adults: b?.adults, kids5: b?.kids5 ?? 0, kids14: b?.kids14 ?? 0 };
+  const ok = city(t.from) && city(t.to) && /^[A-Z]{2}$/.test(t.fromCc) && /^[A-Z]{2}$/.test(t.toCc) && DATE.test(t.date) && (t.returnDate === '' || DATE.test(t.returnDate))
     && int(t.adults, 1, 9) && int(t.kids5, 0, 9) && int(t.kids14, 0, 9);
   return ok ? t : null;
 }
