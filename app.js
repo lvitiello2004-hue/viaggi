@@ -189,41 +189,45 @@ function starImage() {
   return g.getImageData(0, 0, 52, 52);
 }
 let popup;
+function showPin(p, at, offset = 14) {
+  const box = document.createElement('div'), put = (tag, text, cls = '') => { const x = document.createElement(tag); x.textContent = text; x.className = cls; box.append(x); return x; };
+  put('b', p.name);
+  const info = { sight: p.cost, restaurants: `Ristorante · ${dec(p.total, 2)}/5 stelle`, lodgings: `${p.kind} · ${dec(p.total, 2)}/10`, shops: p.sells }[p.k];
+  if (info) put('div', info + (p.many ? ' (media)' : ''), 'pv');
+  if (p.address) put('small', p.address);
+  if (p.k === 'sight') Object.assign(put('a', 'Apri in Google Maps'), { href: p.link, target: '_blank', rel: 'noopener noreferrer' });
+  popup?.remove(); popup = new maplibregl.Popup({ offset, closeButton: false, maxWidth: '260px' }).setLngLat(at).setDOMContent(box).addTo(map);
+}
 map.on('click', e => {
   const poi = map.queryRenderedFeatures(e.point, { layers: ['sights-dot', 'sights-label', 'poi-rest', 'poi-hotel'].filter(l => map.getLayer(l)) })[0];
-  if (poi) {
-    const p = poi.properties, box = document.createElement('div');
-    const b = document.createElement('b'); b.textContent = p.name; box.append(b);
-    const v = document.createElement('div'); v.className = 'pv';
-    v.textContent = p.k === 'sight' ? p.cost : p.k === 'restaurants' ? `Ristorante · ${num(p.total)}/5 stelle` : `${p.kind} · ${p.total}/10`; box.append(v);
-    if (p.address) { const a = document.createElement('small'); a.textContent = p.address; box.append(a); }
-    if (p.k === 'sight') { const a = document.createElement('a'); a.href = p.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Apri in Google Maps'; box.append(a); }
-    popup?.remove(); popup = new maplibregl.Popup({ offset: 14, closeButton: false, maxWidth: '260px' }).setLngLat(poi.geometry.coordinates).setDOMContent(box).addTo(map);
-    return;
-  }
-  const layers = map.getZoom() < 13 ? ['stops-label', 'stops-dot', 'stops-fill'] : ['stops-label'];
-  const fs = map.queryRenderedFeatures(e.point, { layers: layers.filter(l => map.getLayer(l)) });
-  if (!fs.length) { if (!$('#sheet').hidden && selected === null) closeSheet(); return; }
-  const ids = new Set(); let name = '';
-  for (const f of fs) { JSON.parse(f.properties.trips).forEach(i => ids.add(i)); name = name || f.properties.name; }
-  openTripsFor([...ids], name);
+  if (poi) return showPin(poi.properties, poi.geometry.coordinates);
+  const hit = stopsAt(e.point);
+  if (!hit.length) { if (!$('#sheet').hidden && selected === null) closeSheet(); return; }
+  hit.length > 1 ? chooseStop(hit) : openStop(hit[0].key);
 });
+// la tappa toccata: prima puntino e nome, poi l'area; se se ne sovrappongono più d'una vince la più piccola.
+// Solo quando sotto il dito ci sono i puntini di più tappe, perché la mappa è troppo lontana, si restituiscono tutte
+function stopsAt(p) {
+  const z = map.getZoom(), at = (geo, layer) => map.getLayer(layer) ? map.queryRenderedFeatures(geo, { layers: [layer] }).map(f => f.properties) : [];
+  const smallest = list => [...new Map(list.map(x => [x.key, x])).values()].sort((a, b) => a.area - b.area);
+  const label = at(p, 'stops-label');
+  let dots = z < 11 ? at(p, 'stops-dot') : []; // da vicino i puntini non si vedono più
+  if (z < 11 && !dots.length && !label.length) dots = at([[p.x - 8, p.y - 8], [p.x + 8, p.y + 8]], 'stops-dot');
+  if (smallest(dots).length > 1) return smallest([...dots, ...label]);
+  const named = smallest([...dots, ...label]);
+  return (named.length ? named : z < 13 ? smallest(at(p, 'stops-fill')) : []).slice(0, 1);
+}
 
 function renderMapTrips() {
   if (!mapReady) return;
-  const byKey = new Map();
-  for (const t of trips) for (const s of t.stops) {
-    if (!byKey.has(s.key)) byKey.set(s.key, { s, trips: [] });
-    byKey.get(s.key).trips.push(t.id);
-  }
-  const polys = [], pts = [];
-  for (const { s, trips: ids } of byKey.values()) {
-    const props = { name: s.name, key: s.key, trips: JSON.stringify(ids) };
-    polys.push({ type: 'Feature', geometry: s.geom, properties: props });
-    pts.push({ type: 'Feature', geometry: { type: 'Point', coordinates: s.center }, properties: props });
+  const gs = STOPS.groups(trips), polys = [], pts = [];
+  for (const { key, s } of gs) {
+    const properties = { name: s.name, key, area: ringsOf(s.geom).reduce((a, p) => a + ringArea(p[0]), 0) };
+    polys.push({ type: 'Feature', geometry: s.geom, properties });
+    pts.push({ type: 'Feature', geometry: { type: 'Point', coordinates: s.center }, properties });
   }
   map.getSource('stops').setData({ type: 'FeatureCollection', features: polys });
-  map.getSource('pois').setData({ type: 'FeatureCollection', features: bestPois() });
+  map.getSource('pois').setData({ type: 'FeatureCollection', features: gs.flatMap(bestPois) });
   map.getSource('stopPts').setData({ type: 'FeatureCollection', features: pts });
 }
 
@@ -267,22 +271,9 @@ function renderHome() {
 
 // per ogni tappa (tutti i trip insieme): 5 ristoranti e 1 albergo col totale più alto, solo se "ci ritornerei?" > 0;
 // a parità di voto vince il trip più recente
-function bestPois() {
-  const groups = new Map();
-  for (const t of trips) for (const s of t.stops) for (const k of ['restaurants', 'lodgings']) for (const r of s[k]) {
-    if (!r.loc || !(r.cats?.torno > 0)) continue;
-    const g = s.key + '|' + k;
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push({ r, k, total: total(k, r), when: t.end || t.start || '', upd: t.updated || 0 });
-  }
-  const out = [];
-  for (const [g, list] of groups) {
-    list.sort((a, b) => b.total - a.total || b.when.localeCompare(a.when) || b.upd - a.upd);
-    for (const x of list.slice(0, x0(g))) out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: x.r.loc }, properties: { k: x.k, name: x.r.name || 'Senza nome', total: x.total, kind: x.r.kind || '', address: x.r.address || '' } });
-  }
-  return out;
-}
-const x0 = g => g.endsWith('|restaurants') ? 5 : 1;
+const bestPois = g => [['restaurants', 5], ['lodgings', 1]].flatMap(([k, n]) => STOPS.items(g, k).filter(x => x.loc && x.cats.torno > 0).slice(0, n)
+  .map(x => ({ type: 'Feature', geometry: { type: 'Point', coordinates: x.loc }, properties: pinOf(k, x) })));
+const pinOf = (k, x) => ({ k, name: x.name || 'Senza nome', total: x.cats ? total(k, x) : 0, kind: x.kind || '', sells: x.sells || '', address: x.address, many: !!x.cats && x.all.length > 1 });
 const admin1Cache = {};
 async function showAdmin1(cc) {
   if (!mapReady) return;
@@ -340,7 +331,7 @@ function clearSelection() {
   if (mapReady) { map.getSource('sel').setData(EMPTY); showAdmin1(null); }
   closeSheet();
 }
-function tripsAtPlace(p) { return trips.filter(t => t.place.key === p.key || t.stops.some(s => s.key === p.key)); }
+function tripsAtPlace(p) { return trips.filter(t => t.place.key === p.key || t.stops.some(s => STOPS.same(s, p))); }
 function tripItem(t) {
   const info = [t.plan ? `Budget ${eur(PLAN.budget(t.plan).total)}` : '', t.stops.length || !t.plan ? `${t.stops.length} ${t.stops.length === 1 ? 'tappa' : 'tappe'}` : ''].filter(Boolean).join(' · ');
   return `<button class="tripItem" data-trip="${esc(t.id)}"><span><b>${esc(t.title)}</b><small>${esc(fmtRange(t.start, t.end))} · ${esc(info)}</small></span><span class="dot${t.plan && !t.stops.length ? ' plan' : ''}"></span></button>`;
@@ -355,12 +346,53 @@ function renderPlaceSheet() {
   $('#planTrip').onclick = () => startPlan(p);
   $('#sheetBody').onclick = ev => { const b = ev.target.closest('[data-trip]'); if (b) openViewer(b.dataset.trip); };
 }
-function openTripsFor(ids, name) {
-  const list = trips.filter(t => ids.includes(t.id)).sort((a, b) => (b.start || '').localeCompare(a.start || ''));
-  if (list.length === 1) { openViewer(list[0].id); return; }
+
+// ---------- scheda della tappa: tutto quello che c'è lì, da tutti i trip ----------
+function chooseStop(list) {
   selected = null;
-  openSheet(`<h2>${esc(name)}</h2><p class="sub">Hai ${list.length} trip qui: quale vuoi vedere?</p>${list.map(tripItem).join('')}`);
-  $('#sheetBody').onclick = ev => { const b = ev.target.closest('[data-trip]'); if (b) openViewer(b.dataset.trip); };
+  openSheet(`<h2>Quale tappa?</h2><p class="sub">Qui ce ne sono ${list.length} molto vicine: scegline una, oppure ingrandisci la mappa.</p>${[...list].sort((a, b) => a.name.localeCompare(b.name, 'it')).map(p => `<button class="tripItem" data-stopkey="${esc(p.key)}"><b>${esc(p.name)}</b><span class="dot"></span></button>`).join('')}`);
+  $('#sheetBody').onclick = e => { const b = e.target.closest('[data-stopkey]'); if (b) openStop(b.dataset.stopkey); };
+}
+const voteHTML = (k, r, ast = '') => k === 'places' || (k === 'shops' && !r.sells) ? '' : `<div class="votes">${k === 'restaurants' ? starsHTML(total(k, r)) : k === 'lodgings' ? `<span class="badge">${dec(total(k, r), 2)}/10</span><small>${esc(r.kind)}</small>` : `<span>${esc(r.sells)}</span>`}${ast}</div>`;
+const moreHTML = (k, r) => CATS[k] ? catsViewHTML(k, r) : r.photos?.length ? `<div class="photos">${r.photos.map(ph => `<div class="ph"><img data-ph="${esc(ph)}" data-zoom alt=""></div>`).join('')}</div>` : '';
+function openStop(key) {
+  const g = STOPS.groups(trips).find(x => x.key === key); if (!g) return;
+  closeSheet();
+  const from = [...new Set(g.all.map(x => x.t))].sort((a, b) => (b.start || '').localeCompare(a.start || '')), rows = [];
+  const row = (k, x) => {
+    const i = rows.push({ k, x }) - 1, name = esc(x.name || 'Senza nome'), t = x.all[0].t, titles = [...new Set(x.all.map(o => o.t))].map(t => t.title).join(', '), many = x.all.length > 1;
+    const ast = many ? `<button class="ast" data-ast="${i}" aria-expanded="false" aria-label="Vedi le singole schede di ${name}">*</button>` : '';
+    return `<div class="stopRow"${x.loc ? ` data-row="${i}"` : ''}>
+      <div class="votes">${x.loc ? `<button class="toMap">${name}</button>` : `<b>${name}</b>`}${CATS[k] ? '' : ast}</div>
+      ${voteHTML(k, x, CATS[k] ? ast : '')}
+      ${x.loc || x.address ? `<small class="addr2">${esc(x.address || 'Mostra sulla mappa')}</small>` : ''}
+      <small>${x.all.every(o => o.t === t) ? `${esc(t.title)} · ${esc(fmtRange(t.start, t.end))}` : `In più trip: ${esc(titles)}`}</small>
+      ${many && CATS[k] ? '' : moreHTML(k, x)}
+      ${many ? `<div data-solo="${i}" hidden>${x.all.map(({ t, r }) => `<div class="item"><b>${esc(t.title)}</b><small>${esc(fmtRange(t.start, t.end))}</small>${voteHTML(k, r)}${r.address ? `<small class="addr2">${esc(r.address)}</small>` : ''}${moreHTML(k, r)}</div>`).join('')}</div>` : ''}</div>`;
+  };
+  const body = [['restaurants', 'Ristoranti'], ['lodgings', 'Dove ho dormito'], ['shops', 'Negozi interessanti'], ['places', 'Luoghi da visitare']].map(([k, title]) => {
+    const list = STOPS.items(g, k);
+    return list.length ? `<details class="card" open><summary>${title} <span class="count">${list.length}</span><span class="chev">›</span></summary>${list.map(x => row(k, x)).join('')}</details>` : '';
+  }).join('');
+  openPage(`
+    <div class="bar"><button class="iconBtn" id="stClose">Chiudi</button><span class="t">${esc(g.s.name)}</span><span style="width:44px"></span></div>
+    <h2 style="margin-top:14px">${esc(g.s.name)}</h2>
+    <p class="sub">${from.length > 1 ? `In ${from.length} trip: ${esc(from.map(t => t.title).join(', '))}` : `Nel trip ${esc(from[0].title)} · ${esc(fmtRange(from[0].start, from[0].end))}`}</p>
+    ${rows.some(({ x }) => x.all.length > 1) ? '<p class="note"><b class="astKey">*</b> Posto presente più volte, con il voto medio: tocca l’asterisco per vedere le singole schede.</p>' : ''}
+    ${body || '<p class="empty">Qui non hai ancora aggiunto niente. Per farlo apri il trip dal menu e tocca Modifica.</p>'}
+  `);
+  fillPhotos($('#pageBody'));
+  $('#stClose').onclick = closePage;
+  $('#pageBody').onclick = e => {
+    const img = e.target.closest('img[data-zoom]');
+    if (img) { $('#lightbox img').src = img.src; $('#lightbox').hidden = false; return; }
+    const ast = e.target.closest('[data-ast]');
+    if (ast) { const box = $(`[data-solo="${ast.dataset.ast}"]`); box.hidden = !box.hidden; ast.setAttribute('aria-expanded', !box.hidden); return; }
+    const r = !e.target.closest('[data-solo]') && e.target.closest('[data-row]');
+    if (!r) return;
+    const { k, x } = rows[+r.dataset.row];
+    closePage(); map.flyTo({ center: x.loc, zoom: Math.max(map.getZoom(), 16.5), duration: 1400 }); showPin(pinOf(k, x), x.loc, 8);
+  };
 }
 
 // ---------- pannelli ----------
@@ -370,12 +402,14 @@ function openPage(html) { $('#pageBody').onclick = $('#pageBody').onchange = nul
 function closePage() { $('#page').hidden = true; $('#pageBody').innerHTML = ''; }
 
 // ---------- stelle (solo visualizzazione) ----------
-const STAR = (fill) => `<svg viewBox="0 0 24 24"><defs><linearGradient id="g${fill}"><stop offset="${fill}%" stop-color="#ffc93c"/><stop offset="${fill}%" stop-color="#3a4352"/></linearGradient></defs><path fill="url(#g${fill})" d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.5l6.6-.9z"/></svg>`;
+// la parte gialla è un riquadro che taglia la stella: una sfumatura con un id sparisce quando il primo esempio nella pagina è nascosto
+const STAR_D = 'M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.5l6.6-.9z';
+const STAR = f => { const w = 2.5 + 19 * f; return `<svg viewBox="0 0 24 24"><path fill="#3a4352" d="${STAR_D}"/>${f ? `<svg width="${w}" height="24" viewBox="0 0 ${w} 24"><path fill="#ffc93c" d="${STAR_D}"/></svg>` : ''}</svg>`; };
 const num = v => String(v).replace('.', ',');
 function starsHTML(v) {
   let h = '<span class="stars ro">';
-  for (let i = 1; i <= 5; i++) { const f = v >= i ? 100 : v >= i - .5 ? 50 : 0; h += `<span class="s">${STAR(f)}</span>`; }
-  return h + `</span><span class="starVal">${num(v)}/5</span>`;
+  for (let i = 1; i <= 5; i++) { const f = Math.min(1, Math.max(0, v - i + 1)); h += `<span class="s">${STAR(f)}</span>`; }
+  return h + `</span><span class="starVal">${dec(v, 2)}/5</span>`;
 }
 
 // ---------- voti a categorie ----------
@@ -408,7 +442,7 @@ function catsViewHTML(k, r) {
 // ---------- editor trip ----------
 function blankStop(r) {
   const p = placeFrom(r);
-  return { id: uid(), key: p.key, name: p.name, type: p.type, center: p.center, geom: p.geom, restaurants: [], lodgings: [], shops: [], places: [] };
+  return { id: uid(), key: p.key, name: p.name, type: p.type, cc: p.cc, center: p.center, geom: p.geom, restaurants: [], lodgings: [], shops: [], places: [] };
 }
 function openEditor(tripId, place) {
   closeSheet();
@@ -436,7 +470,7 @@ function renderEditor() {
     <input class="in" data-tr="${j}" data-f="note" value="${esc(tr.note)}" placeholder="Nota (facoltativa)">
     <div class="cat"><span>Voto</span><span class="seg">${[1, 2, 3, 4, 5].map(v => `<button type="button" class="${tr.score === v ? 'on' : ''}" data-trscore="${v}" data-tr="${j}">${v}</button>`).join('')}</span></div></div>`).join('') || '<p class="empty">Nessuno</p>'}</div>
   <h3>Tappe</h3>
-  <div class="stopSearch"><input class="in" id="stopQ" placeholder="Cerca una tappa in ${esc(d.place.name)}" enterkeyhint="search"><button class="ghost" id="stopGo">Cerca</button></div>
+  <div class="stopSearch"><input class="in" id="stopQ" placeholder="Cerca una tappa in tutto il mondo" enterkeyhint="search"><button class="ghost" id="stopGo">Cerca</button></div>
   <div id="stopRes"></div>
   ${d.stops.some(s => s.key === d.place.key) ? '' : `<button class="ghost wide" id="stopSelf" style="margin-top:8px">Aggiungi ${esc(d.place.name)} come tappa</button>`}
   <div id="stops">${d.stops.map((s, i) => stopEditorHTML(s, i)).join('') || '<p class="empty">Nessuna tappa ancora: cercane una qui sopra.</p>'}</div>
@@ -507,7 +541,7 @@ async function poiLoad(s) {
   if (u.st === 'err' && Date.now() - u.errAt < (u.wait || 15 * 60e3) - 1000) return; // il servizio chiede di non insistere
   u.st = 'load'; poiRefresh(s);
   try {
-    const items = await POI.load(mainBbox(s.geom), draft.place.cc);
+    const items = await POI.load(mainBbox(s.geom), s.cc || draft.place.cc);
     if (items) { u.ix = POI.buildIndex(items); u.st = 'ok'; } else u.st = 'big';
   } catch {
     // il servizio può chiedere di aspettare un minuto: si riprova da soli, sempre più di rado, finché il trip è aperto
@@ -628,9 +662,9 @@ $('#pageBody').addEventListener('click', async e => {
   if (ds.stopres) {
     const r = stopResults[+ds.stopres];
     const s = blankStop(r);
-    if (draft.stops.some(x => x.key === s.key)) { toast('Questa tappa c’è già'); return; }
+    if (draft.stops.some(x => STOPS.same(x, s))) { toast('Questa tappa c’è già'); return; }
     draft.stops.push(s); openStops.add(s.id);
-    stopResults = []; renderEditorKeepScroll();
+    stopResults = []; stopSeq++; renderEditorKeepScroll();
     toast(`Tappa aggiunta: ${s.name}`);
   }
 });
@@ -652,25 +686,30 @@ async function findAddress(stop, it) {
   renderEditorKeepScroll();
 }
 
-let stopResults = [];
+let stopResults = [], stopSeq = 0;
+// in tutto il mondo: prima i risultati dentro il luogo del trip, poi gli altri
 async function searchStop() {
   const text = $('#stopQ').value.trim(); if (!text) return;
-  const out = $('#stopRes'); out.innerHTML = '<div class="loading">Cerco…</div>';
-  const b = draft.place.bbox;
-  try {
-    const params = { q: text, limit: 6 };
-    if (b) { params.viewbox = `${b[0]},${b[3]},${b[2]},${b[1]}`; params.bounded = 1; }
-    stopResults = await nominatim(params);
-    out.innerHTML = stopResults.length
-      ? stopResults.map((r, i) => `<button class="res" data-stopres="${i}"><b>${esc(r.name || r.display_name.split(',')[0])}</b><small>${esc(typeLabel(r))} · ${esc(r.display_name)}</small></button>`).join('')
-      : `<p class="empty">Nessun risultato dentro ${esc(draft.place.name)}.</p>`;
-  } catch (err) { out.innerHTML = `<p class="empty">Ricerca non riuscita: ${esc(err.message)}</p>`; }
+  const me = ++stopSeq, d = draft, b = d.place.bbox, found = stopResults = [];
+  const wait = msg => `<div class="loading">${msg}</div>`, out = () => me === stopSeq && d === draft ? $('#stopRes') : null; // null: intanto è partita un'altra ricerca o l'editor è chiuso
+  out().innerHTML = wait('Cerco…');
+  let failed = false;
+  for (const where of [...(b ? [{ viewbox: `${b[0]},${b[3]},${b[2]},${b[1]}`, bounded: 1 }] : []), {}]) {
+    const n = found.length;
+    try { for (const r of await nominatim({ q: text, limit: 6, ...where })) if (!found.some(x => STOPS.same(placeFrom(x), placeFrom(r)))) found.push(r); } catch { failed = true; }
+    const box = out(); if (!box) return;
+    box.querySelector('.loading')?.remove(); // le righe già presenti restano dove sono: il dito potrebbe essere già lì
+    const first = box.querySelector('.res') ? n : 0; // se intanto l'editor si è ridisegnato si rimettono tutte
+    box.insertAdjacentHTML('beforeend', found.slice(first).map((r, i) => `<button class="res" data-stopres="${first + i}"><b>${esc(r.name || r.display_name.split(',')[0])}</b><small>${esc(typeLabel(r))} · ${esc(r.display_name)}</small></button>`).join('') + (where.bounded ? wait('Cerco anche nel resto del mondo…') : ''));
+  }
+  if (failed) out().insertAdjacentHTML('beforeend', `<p class="empty">La ricerca non ${found.length ? 'è completa' : 'ha funzionato'}: il servizio non risponde. Riprova tra un attimo.</p>`);
+  else if (!found.length) out().innerHTML = `<p class="empty">Nessun risultato per “${esc(text)}”.</p>`;
 }
 async function addStopFromPlace() {
   // la tappa coincide con il luogo del trip: ricarico la sua forma
   const p = selected && selected.key === draft.place.key ? selected : null;
   let s;
-  if (p) s = { id: uid(), key: p.key, name: p.name, type: p.type, center: p.center, geom: p.geom, restaurants: [], lodgings: [], shops: [], places: [] };
+  if (p) s = { id: uid(), key: p.key, name: p.name, type: p.type, cc: p.cc, center: p.center, geom: p.geom, restaurants: [], lodgings: [], shops: [], places: [] };
   else {
     const [type, id] = draft.place.key.split(':');
     const res = await nominatim({ q: draft.place.name, limit: 5 });

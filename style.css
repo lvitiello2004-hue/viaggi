@@ -76,7 +76,7 @@ input[type=date].in{min-height:46px}
 .empty{color:var(--muted);font-size:14px;margin:4px 0}
 .stars{display:inline-flex;gap:2px;align-items:center;touch-action:none}
 .stars .s{width:34px;height:34px;position:relative;display:inline-block}
-.stars svg{width:100%;height:100%}
+.stars .s>svg{width:100%;height:100%}
 .stars.ro .s{width:20px;height:20px}
 .starVal{margin-left:8px;color:var(--muted);font-size:14px}
 .score{display:flex;align-items:center;gap:12px}
@@ -266,3 +266,19 @@ h5{font-size:14px;color:var(--muted);margin:16px 0 0;font-weight:600}
 .unit.euro input.in.short{width:100px}
 .optPrice small{display:block;color:var(--muted);font-size:13px;font-weight:400}
 .miss{font-size:14px;margin:10px 0 0;padding-left:10px;border-left:3px solid var(--star)}
+/* scheda della tappa */
+.count{color:var(--muted);font-size:15px;font-weight:600}
+.stopRow{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.stopRow:last-child{border-bottom:0;padding-bottom:0}
+.stopRow[data-row]{cursor:pointer}
+.votes>b,.toMap{font-weight:600;font-size:17px;line-height:1.3}
+.toMap{background:none;border:0;padding:0;text-align:left;overflow-wrap:anywhere}
+.stopRow small{display:block;color:var(--muted)}
+.stopRow .addr2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.stopRow[data-row]>.addr2{color:var(--sel)}
+.votes{display:flex;align-items:center;gap:8px;min-height:26px}
+.votes .starVal{margin-left:0}
+.stopRow .photos{margin-top:4px}
+.ast{flex:none;width:44px;height:44px;margin:-9px 0 -9px -8px;padding:9px 0 0;background:none;border:0;color:var(--star);font-size:30px;font-weight:700;line-height:1}
+.ast[aria-expanded=true]{color:var(--ink)}
+.astKey{color:var(--star);font-size:20px;line-height:0;vertical-align:-4px}
