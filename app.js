@@ -254,9 +254,9 @@ async function findSights(id) {
   for (let again = 0; again < 2 && bad < 3; again++) for (const sid of left()) {
     const a = now(sid); if (!a || bad > 2) continue; // tre rifiuti di fila: si riprova alla prossima apertura
     try {
-      const found = await SIGHTS.locate(a.s, a.to, nominatim), put = t => { t.plan = PLAN.upgrade(t.plan); const x = seenIn(t.plan).find(x => x.s.id === sid); return x && Object.assign(x.s, found); }; bad = 0;
-      DB.patchTrip(id, put).catch(() => {}); const t = trips.find(x => x.id === id), s = t && put(t); // si salva a parte: intanto il viaggio può essere stato modificato
-      if (s) { drawPlace(s, t); if (shown === id) drawSights(); }
+      const found = await SIGHTS.locate(a.s, a.to, nominatim), put = t => { t.plan = PLAN.upgrade(t.plan); return seenIn(t.plan).filter(x => x.s.id === sid).map(x => Object.assign(x.s, found)); }; bad = 0;
+      DB.patchTrip(id, put).catch(() => {}); const t = trips.find(x => x.id === id); // si salva a parte: intanto il viaggio può essere stato modificato
+      if (t) { for (const s of put(t)) drawPlace(s, t); if (shown === id) drawSights(); }
     } catch { bad++; }
   }
   seeking.delete(id);
@@ -1155,7 +1155,9 @@ function slots(f) {
   const bed = i => { if (f.stops[i].nights) list['bed-' + f.stops[i].id] = { box: f.stops[i].bed, label: `Dove dormire a ${name(i)}`, note: ALL, bed: true }; };
   bed(0);
   for (const l of r.legs.slice(1)) {
-    list[l.b ? 'move-' + f.stops[l.b].id : 'last'] = { box: l.b ? f.stops[l.b].move : f.last, label: `Da ${name(l.a)} a ${name(l.b)}${l.end ? ' e ritorno' : ''}`, note: 'I biglietti per tutti.', two: !!l.end };
+    const b = l.b ? f.stops[l.b].move : f.last, way = [l.a, l.b].map(i => f.stops[i].to.key).join(' ');
+    if (b.way !== way) Object.assign(b, b.way ? box() : {}, { way }); // è cambiato l’ordine delle tappe: ciò che era prenotato riguardava un altro tragitto
+    list[l.b ? 'move-' + f.stops[l.b].id : 'last'] = { box: b, label: `Da ${name(l.a)} a ${name(l.b)}${l.end ? ' e ritorno' : ''}`, note: 'I biglietti per tutti.', two: !!l.end };
     if (l.b) bed(l.b);
   }
   return list;
@@ -1400,7 +1402,7 @@ async function runPlan() {
     out: l.a < 0 ? { ...f.out } : l.b < 0 ? { ...f.back } : between, back: !l.end ? null : l.a < 0 ? { ...f.back } : { mode: 1, time: p.timeDay }, // da una gita in giornata si riparte nel tardo pomeriggio
   }));
   const title = l => l.a < 0 && l.end && l.c !== l.b ? `${name(-1)} → ${name(l.b)}, ${name(l.c)} → ${name(-1)}` : `${name(l.a)} → ${name(l.b)}${many && l.end ? ' e ritorno' : ''}`;
-  const sleeps = (s, i) => !s.bed.on && (!many || r.stays[i].nights > 0), seen = f.stops.some(s => s.sights.length), near = away(0) < TRIPS.NO_AIR;
+  const night = i => !many || r.stays[i].nights > 0, sleeps = (s, i) => !s.bed.on && night(i), seen = f.stops.some(s => s.sights.length), near = away(0) < TRIPS.NO_AIR;
   // le ricerche, una riga per ognuna; i voli più corti di 500 km compaiono solo se servono
   const NAMES = { aereo: 'Voli', treni: 'Treni', bus: 'Autobus', nave: 'Traghetti' }, st = {};
   const steps = many ? [...legs.flatMap((l, i) => l.box.on ? [] : [['tratta' + i, title(l)]]), ...f.stops.flatMap((s, i) => [...(sleeps(s, i) ? [['letto' + i, `Alloggi a ${s.to.name}`]] : []), ['pasti' + i, `Ristoranti a ${s.to.name}`]])]
@@ -1472,13 +1474,15 @@ async function runPlan() {
     }),
     stays: f.stops.map((s, i) => {
       const d = r.stays[i], w = wereStay(s), all = beds[i], x = { to: s.to, start: d.start, end: d.end, nights: d.nights, base: d.base, meals: TRIPS.meals(r.stays)[i], food: meals[i] || { price: null, src: '', why: st['pasti' + i].err }, sights: sights[i] };
-      if (s.bed.on) return { ...x, hotels: null, whyHotels: '', pick: '', had: { cat: s.bed.cat }, cost: booked(s.bed) };
+      if (s.bed.on && night(i)) return { ...x, hotels: null, whyHotels: '', pick: '', had: { cat: s.bed.cat }, cost: booked(s.bed) };
       return { ...x, hotels: all, whyHotels: st['letto' + i]?.err || '', pick: (PLAN.hotelById(all, held(w?.pick, w?.hotels?.top[0]?.id)) || all?.top[0])?.id || '', ...(!all && d.nights && { cost: f.wrote['letto ' + s.to.key] ?? null }) };
     }),
   };
-  const { to } = f.stops[0], names = [...new Set(f.stops.map(s => s.to.name))];
-  openPlanResult(old ? { ...old, start: f.start, end: r.end, plan } : { id: uid(), title: listText(names), place: { key: to.key, name: to.name, type: to.type, cc: to.cc, bbox: to.bbox, center: to.center }, start: f.start, end: r.end, stops: [], transports: [], created: Date.now(), plan }, true);
+  const { to } = f.stops[0], place = { key: to.key, name: to.name, type: to.type, cc: to.cc, bbox: to.bbox, center: to.center }, auto = autoTitle(plan);
+  // in un ricalcolo il nome segue le tappe, se è ancora quello dato dall’app, e così il luogo del trip, se non è più tra le tappe
+  openPlanResult(old ? { ...old, title: old.title === autoTitle(was) ? auto : old.title, place: f.stops.some(s => s.to.key === old.place.key) ? old.place : place, start: f.start, end: r.end, plan } : { id: uid(), title: auto, place, start: f.start, end: r.end, stops: [], transports: [], created: Date.now(), plan }, true);
 }
+const autoTitle = p => listText([...new Set(p.stays.map(s => s.to.name))]); // "Helsinki e Tallinn"
 const slimHome = h => ({ key: h.key, name: h.name, en: h.en, cc: h.cc, country: h.country, center: h.center });
 
 // ---------- pianificazione: soluzioni e budget ----------
@@ -1638,8 +1642,9 @@ function openPlanResult(t, fresh = false) {
   // con più tappe ogni spostamento e ogni tappa ha il suo riquadro, chiuso, con la soluzione scelta e quanto costa
   const head = (k, i) => {
     if (k === 'legs') { const l = p.legs[i], m = PLAN.modeOf(l); return [legName(p, l), `${fmtDays(l.start, l.start)}${l.end ? l.end === l.start ? ', andata e ritorno in giornata' : `, ritorno il ${fmtDays(l.end, l.end)}` : ''}`, l.had ? 'Già prenotato' : m ? MODES[m.mode] : 'Nessun prezzo trovato', PLAN.legPrice(l)]; }
-    const s = p.stays[i], bed = PLAN.bedPrice(s), known = [s.had || s.nights ? bed : null, PLAN.mealPrice(s, p), sightsSum(p, s)].filter(v => v != null);
-    return [s.to.name, s.base != null ? `${fmtDays(s.start, s.end)}, in giornata da ${p.stays[s.base].to.name}` : `${fmtDays(s.start, s.end)}, ${nightsText(s.nights)}`, s.had ? 'Alloggio già prenotato' : PLAN.hotelOf(s)?.name || (s.nights ? 'Nessun alloggio trovato' : ''), known.length ? PLAN.sum(known) : null];
+    const s = p.stays[i], bed = s.had || s.nights ? PLAN.bedPrice(s) : null, eat = PLAN.mealPrice(s, p), see = sightsSum(p, s), known = [bed, eat, see].filter(v => v != null), cost = v => v == null ? '' : ' ' + eur(v);
+    const made = [s.had ? 'alloggio già prenotato' + cost(bed) : PLAN.hotelOf(s) ? PLAN.hotelOf(s).name + cost(bed) : bed != null ? 'alloggio' + cost(bed) : s.nights ? 'nessun alloggio trovato' : '', eat != null && 'pasti' + cost(eat), see != null && 'attrazioni' + cost(see)].filter(Boolean).join(', ');
+    return [s.to.name, s.base != null ? `${fmtDays(s.start, s.end)}, in giornata da ${p.stays[s.base].to.name}` : `${fmtDays(s.start, s.end)}, ${nightsText(s.nights)}`, made.slice(0, 1).toUpperCase() + made.slice(1), known.length ? PLAN.sum(known) : null];
   };
   const headHTML = (k, i) => { const [name, when, what, v] = head(k, i); return `<span class="sumTop"><b>${esc(name)}</b><small>${esc(when)}</small>${what ? `<small>${esc(what)}</small>` : ''}</span><span class="sumPrice">${orDash(v)}</span><span class="chev">›</span>`; };
   const stayBody = i => { const s = p.stays[i], cats = catsBody(i); return `${s.nights || s.had ? part(bedTitle(s), bedBody(i)) + (cats ? part('Le migliori per categoria', cats) : '') : ''}${part('Mangiare', foodBody(s))}${s.sights.length ? part('Cosa visitare', sightsBody(i)) : ''}`; };

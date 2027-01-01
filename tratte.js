@@ -102,7 +102,7 @@ const TRIPS = (({ DEFAULTS, MAX_GROUND, sum, dist, fold, wall, nights, problem, 
     if (!none && (x?.isError || !answer)) throw problem('Ferryhopper non risponde: riprova più tardi', 'servizio');
     const list = none ? [] : parseFerries(answer, { from, to, people }), names = answer && [answer.departurePort?.name, answer.arrivalPort?.name];
     const out = { list, route: !none && (!!list.length || (!answer.options?.length && servesPlace(names[0], from) && servesPlace(names[1], to))) };
-    await cache?.set(key, out, 15 / 1440); // Ferryhopper chiede di non conservare i prezzi più di 15 minuti
+    await cache?.set(key, out, 15 / 1440); // Ferryhopper consiglia di tenere in memoria i risultati al massimo 15 minuti
     return out;
   }
 
